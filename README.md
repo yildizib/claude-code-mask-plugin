@@ -51,6 +51,21 @@ The plugin config menu also has a **Custom terms** field (`a -> B; c`) with the 
 
 When a prompt carries a `.docx`, `.xlsx`, `.xlsm`, `.pptx`, `.csv` or `.txt` file (an attachment, an `@path` in the text, or a `Read` of that path), the mod reads its text with the system `python3`, runs the same rules over it and, if anything sensitive is found, asks **before** sending: it names the file and counts the findings by type (never the values) and offers *Gönder* / *Vazgeç*. A file's contents cannot be masked, so *Gönder* sends it as is. Dismissing the dialog cancels. Each file is asked once per session. Files it cannot read (no `python3`, PDFs, images) are passed through unchecked.
 
+## Names with a local NER model (optional, off by default)
+
+Rules cannot know that "ibni haldun" is a person. With a small Turkish NER model (`savasy/bert-base-turkish-ner-cased`) running on your machine, the mod also masks people (`[MASKED:PERSON]`), and optionally organisations (`ORG`) and places (`LOCATION`) in your prompts. Nothing leaves your computer.
+
+Setup:
+
+```bash
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python -r ner/requirements.txt
+```
+
+Then set the plugin option **NER Python** to the absolute path of `.venv/bin/python` (and **NER labels**, default `PER`; use `PER,ORG,LOC` for all three). At session start the mod launches `ner/server.py` on `127.0.0.1:47615`; it loads the model once (the first run downloads ~440 MB) and exits after 30 idle minutes.
+
+If the server is not ready the mod only applies the rules and shows one toast, so a prompt typed in the first seconds of a session may reach the model without names masked. Measured on 8 sample sentences: 6-46 ms per call once warm; it also marks organisations such as "yıldız holding", which is why only people are masked by default. Only prompts are checked, not shell output or files.
+
 ## Limitations
 
 - Only the model-bound text is masked. Whether the original text still shows in the on-screen chat history is untested.

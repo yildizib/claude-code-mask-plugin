@@ -73,3 +73,25 @@ test('a file with sensitive data asks first; "Vazgeç" drops the prompt', async 
   expect(asked).toContain('1 EMAIL')
   expect('drop' in out).toBe(true)
 })
+
+test('with NER on, people the local server finds are masked after the rules', { options: { nerPython: '/x/python', nerLabels: 'PER' } }, async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const out = argv[0] === 'curl' && argv.includes('@-')
+      ? JSON.stringify([{ s: 4, e: 15, l: 'PER', p: 0.9 }, { s: 0, e: 4, l: 'ORG', p: 0.99 }])
+      : '200'
+    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('ui.toast', () => ({ value: undefined }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'Koç ibni haldun mail a@b.co' } as never)
+
+  // PER only by default: the ORG span stays, the person and the e-mail go
+  expect(out.text).toBe('Koç [MASKED:PERSON] mail [MASKED:EMAIL]')
+})

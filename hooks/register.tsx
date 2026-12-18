@@ -239,9 +239,70 @@ export const confirmSend = async ($: EngineInterface, name: string, summary: str
   }
 }
 
+// --- Yerel NER (isteğe bağlı): ner/server.py, 127.0.0.1 üzerinde ---
+const NER_PORT = 47615
+const NER_URL = `http://127.0.0.1:${NER_PORT}/`
+const NER_MIN = 0.6
+const NER_TAG: Record<string, string> = { PER: 'PERSON', ORG: 'ORG', LOC: 'LOCATION' }
+
+export type Span = { s: number; e: number; l: string; p: number }
+
+export const nerUp = async ($: EngineInterface): Promise<boolean> => {
+  try {
+    const r = await $.process.run(['curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '2', `${NER_URL}health`], { timeoutMs: 5000 })
+    return r.stdout.trim() === '200'
+  } catch {
+    return false
+  }
+}
+
+export const nerStart = async ($: EngineInterface, python: string): Promise<void> => {
+  try {
+    if (await nerUp($)) return
+    // detached: every stream is redirected, so the call returns at once
+    await $.process.run(
+      ['sh', '-c', 'nohup "$0" "$1" "$2" >/dev/null 2>&1 &', python, `${$.plugin.root}/ner/server.py`, String(NER_PORT)],
+      { timeoutMs: 10000 },
+    )
+  } catch {
+    // NER stays off; the rules still apply
+  }
+}
+
+// undefined: the server did not answer (not ready, not installed)
+export const nerSpans = async ($: EngineInterface, text: string): Promise<Span[] | undefined> => {
+  try {
+    const r = await $.process.run(['curl', '-s', '--max-time', '5', '--data-binary', '@-', NER_URL], { stdin: text, timeoutMs: 8000 })
+    if (r.exitCode !== 0 || !r.stdout.startsWith('[')) return undefined
+    return JSON.parse(r.stdout) as Span[]
+  } catch {
+    return undefined
+  }
+}
+
+export const applyNer = (text: string, spans: readonly Span[], labels: ReadonlySet<string>): string => {
+  let out = text
+  const keep = spans.filter(x => labels.has(x.l) && x.p >= NER_MIN).sort((a, b) => b.s - a.s)
+  let limit = Infinity
+  for (const x of keep) {
+    if (x.e > limit) continue // overlaps one already replaced
+    out = `${out.slice(0, x.s)}[MASKED:${NER_TAG[x.l] ?? x.l}]${out.slice(x.e)}`
+    limit = x.s
+  }
+  return out
+}
+
 export const register: Register = (on, options) => {
   const fromConfig = parseTerms(options.terms)
   const approved = new Set<string>() // bu oturumda onaylanan dosyalar
+  const nerPython = typeof options.nerPython === 'string' ? options.nerPython.trim() : ''
+  const nerLabels = new Set(
+    (typeof options.nerLabels === 'string' ? options.nerLabels : 'PER')
+      .split(/[,\s]+/)
+      .map(x => x.toUpperCase())
+      .filter(Boolean),
+  )
+  let isNerWarned = false
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -250,6 +311,7 @@ export const register: Register = (on, options) => {
     })
     await update($, rulesAtom, () => [])
     await save($, await stored($))
+    if (nerPython !== '') void nerStart($, nerPython)
     return next(e)
   })
 
@@ -327,7 +389,16 @@ export const register: Register = (on, options) => {
       approved.add(path)
     }
 
-    const text = maskText(e.text, rules)
+    let text = maskText(e.text, rules)
+    if (nerPython !== '') {
+      const spans = await nerSpans($, text)
+      if (spans !== undefined) {
+        text = applyNer(text, spans, nerLabels)
+      } else if (!isNerWarned) {
+        isNerWarned = true
+        $.ui.toast('mask: NER hazır değil, yalnızca kurallar uygulandı')
+      }
+    }
     if (text !== e.text) $.ui.toast('mask: hassas veri maskelendi')
     return next({ ...e, text })
   })
