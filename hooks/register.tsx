@@ -201,33 +201,53 @@ const countTags = (masked: string): string => {
 
 // '' = temiz ya da taranamadı; aksi halde kısa özet (değerler asla yazılmaz)
 // --- Yerel LLM (isteğe bağlı): Ollama, yalnızca 127.0.0.1 ---
-export type Ner = { on: boolean; model: string }
+export type Ner = { on: boolean; model: string; system: string }
 
 const LLM_URL = 'http://127.0.0.1:11434/api/chat'
 const LLM_CHUNK = 3000
-const LLM_SYSTEM =
-  'Sen bir gizlilik filtresisin. Verilen metindeki kişi adlarını (ad, soyad, unvanlı isimler) bul. ' +
-  'Yalnızca metinde AYNEN geçen ifadeleri döndür. Genel kelimeleri, şehir adlarını, şirket ve kurum adlarını, ' +
-  'sayıları, tarihleri ve [MASKED:...] etiketlerini döndürme. Emin değilsen döndürme.'
+const TYPES = ['PERSON', 'CUSTOMER', 'PROJECT', 'ADDRESS'] as const
+type Item = { text: string; type: string }
+
+// Used when llm/skill.md cannot be read; the shipped file is the one to edit.
+const DEFAULT_SYSTEM =
+  'Sen bir gizlilik filtresisin. Metindeki kişi adlarını (PERSON), müşteri firma adlarını (CUSTOMER), gizli proje/kod adlarını (PROJECT) ' +
+  've açık adresleri (ADDRESS) bul. "text" metinde AYNEN geçen ifade olsun. Genel kelimeleri, şehirleri, sayıları, tarihleri döndürme. Emin değilsen döndürme.'
 const LLM_FORMAT = {
   type: 'object',
-  properties: { people: { type: 'array', items: { type: 'string' } } },
-  required: ['people'],
+  properties: {
+    items: {
+      type: 'array',
+      items: { type: 'object', properties: { text: { type: 'string' }, type: { type: 'string', enum: [...TYPES] } }, required: ['text', 'type'] },
+    },
+  },
+  required: ['items'],
 }
 
 // A cloud model would send the text off this machine: refuse those names.
 export const isLocalModel = (model: string): boolean => model !== '' && !/(:|-)cloud$/i.test(model)
 
+// The skill (llm/skill.md, editable) plus the person's own extra rules from the plugin option.
+export const readSkill = async ($: EngineInterface, guide: string): Promise<string> => {
+  let skill = DEFAULT_SYSTEM
+  try {
+    const text = (await $.fs.read(`${$.plugin.root}/llm/skill.md`)).trim()
+    if (text !== '') skill = text
+  } catch {
+    // keep the built-in text
+  }
+  return guide === '' ? skill : `${skill}\n\nEk kurallar (bu şirkete özel):\n${guide}`
+}
+
 // undefined: Ollama did not answer (not running, model missing, timeout)
-export const llmPeople = async ($: EngineInterface, model: string, text: string, seconds: number): Promise<string[] | undefined> => {
+export const llmItems = async ($: EngineInterface, ner: Ner, text: string, seconds: number): Promise<Item[] | undefined> => {
   try {
     const body = JSON.stringify({
-      model,
+      model: ner.model,
       stream: false,
       think: false,
       format: LLM_FORMAT,
-      options: { temperature: 0, num_predict: 300 },
-      messages: [{ role: 'system', content: LLM_SYSTEM }, { role: 'user', content: text }],
+      options: { temperature: 0, num_predict: 400 },
+      messages: [{ role: 'system', content: ner.system }, { role: 'user', content: text }],
     })
     const r = await $.process.run(
       ['curl', '-s', '--max-time', String(seconds), '-H', 'Content-Type: application/json', '--data-binary', '@-', LLM_URL],
@@ -235,17 +255,27 @@ export const llmPeople = async ($: EngineInterface, model: string, text: string,
     )
     if (r.exitCode !== 0) return undefined
     const reply = JSON.parse(r.stdout) as { message?: { content?: string } }
-    const people = (JSON.parse(reply.message?.content ?? '') as { people?: unknown }).people
-    return Array.isArray(people) ? people.filter((x): x is string => typeof x === 'string' && x.trim().length >= 3) : undefined
+    const items = (JSON.parse(reply.message?.content ?? '') as { items?: unknown }).items
+    if (!Array.isArray(items)) return undefined
+    return items.filter(
+      (x): x is Item =>
+        typeof x === 'object' && x !== null && typeof (x as Item).text === 'string' && (x as Item).text.trim().length >= 3 &&
+        (TYPES as readonly string[]).includes((x as Item).type),
+    )
   } catch {
     return undefined
   }
 }
 
-export const applyPeople = (text: string, people: readonly string[]): string => {
+// Only what the model returned AND the text really contains is replaced.
+export const applyItems = (text: string, items: readonly Item[]): string => {
   let out = text
-  for (const name of [...new Set(people.map(x => x.trim()))].sort((x, y) => y.length - x.length)) {
-    out = out.replace(new RegExp(esc(name), 'giu'), '[MASKED:PERSON]')
+  const seen = new Set<string>()
+  for (const x of [...items].sort((a, b) => b.text.length - a.text.length)) {
+    const key = x.text.trim().toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out = out.replace(new RegExp(esc(x.text.trim()), 'giu'), `[MASKED:${x.type}]`)
   }
   return out
 }
@@ -265,15 +295,15 @@ const chunksOf = (text: string): string[] => {
   return parts
 }
 
-// The names the model finds in `text` (first `maxChars` characters), masked; undefined when it did not answer.
-const withPeople = async ($: EngineInterface, text: string, model: string, maxChars: number): Promise<string | undefined> => {
-  const people: string[] = []
+// What the model finds in the first `maxChars` characters of `text`, masked; undefined when it did not answer.
+const withModel = async ($: EngineInterface, text: string, ner: Ner, maxChars: number): Promise<string | undefined> => {
+  const items: Item[] = []
   for (const part of chunksOf(text.slice(0, maxChars))) {
-    const found = await llmPeople($, model, part, 25)
+    const found = await llmItems($, ner, part, 25)
     if (found === undefined) return undefined
-    people.push(...found)
+    items.push(...found)
   }
-  return applyPeople(text, people)
+  return applyItems(text, items)
 }
 
 // Rules first, then (if on) the local model over the first `maxChars` characters.
@@ -286,7 +316,7 @@ export const maskAll = async (
 ): Promise<{ text: string; isNerSkipped: boolean }> => {
   const text = maskText(input, rules)
   if (!ner.on || text.trim().length < 4) return { text, isNerSkipped: false }
-  const named = await withPeople($, text, ner.model, maxChars)
+  const named = await withModel($, text, ner, maxChars)
   return named === undefined ? { text, isNerSkipped: true } : { text: named, isNerSkipped: text.length > maxChars }
 }
 
@@ -294,7 +324,7 @@ export const maskAll = async (
 export const maskFile = async ($: EngineInterface, text: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
   const byRules = maskText(text, rules)
   if (!ner.on) return byRules
-  return (await withPeople($, byRules, ner.model, 30000)) ?? byRules
+  return (await withModel($, byRules, ner, 30000)) ?? byRules
 }
 
 // '' = clean or unreadable; else a short summary (types and counts, never values)
@@ -355,7 +385,8 @@ export const register: Register = (on, options) => {
   const model = typeof options.llmModel === 'string' ? options.llmModel.trim() : ''
   // a ":cloud" model would leave this machine: it is never used
   const isLlmOn = isLocalModel(model)
-  const ner: Ner = { on: isLlmOn, model }
+  const guide = typeof options.llmGuide === 'string' ? options.llmGuide.trim() : ''
+  const ner: Ner = { on: isLlmOn, model, system: DEFAULT_SYSTEM }
   let isNerWarned = false
 
   on('session.start', async ($, e, next) => {
@@ -365,6 +396,7 @@ export const register: Register = (on, options) => {
     })
     await update($, rulesAtom, () => [])
     await save($, await stored($))
+    if (isLlmOn) ner.system = await readSkill($, guide)
     if (model !== '' && !isLlmOn) $.ui.toast('mask: bulut modeli kullanılmaz, yalnızca yerel Ollama modeli seçin')
     return next(e)
   })

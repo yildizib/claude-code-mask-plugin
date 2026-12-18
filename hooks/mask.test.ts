@@ -95,7 +95,7 @@ const llmMock = (on: any, people: string[], text: string) => {
   on('process.run', (_: unknown, e: unknown) => {
     const argv = (e as { argv: string[] }).argv
     const out = argv[0] === 'curl'
-      ? JSON.stringify({ message: { content: JSON.stringify({ people }) } })
+      ? JSON.stringify({ message: { content: JSON.stringify({ items: people.map(text => ({ text, type: 'PERSON' })) }) } })
       : text
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -160,4 +160,27 @@ test('choosing "Maskeli gönder" hands the model the masked text, never the orig
   expect(seen).toContain('[MASKED:EMAIL]')
   expect(seen).toContain('[MASKED:AMOUNT]')
   expect(seen).not.toContain('ali@firma.com')
+})
+
+test('the model gets the skill file plus the person\'s extra rules', { options: { llmModel: 'gemma4:e2b', llmGuide: 'Müşterilerimiz: Atlas Lojistik' } }, async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('fs.read', () => ({ value: 'SKILL-METNI' }))
+  let sent = ''
+  on('process.run', (_, e) => {
+    sent = JSON.stringify(e)
+    const reply = { message: { content: JSON.stringify({ items: [{ text: 'Atlas Lojistik', type: 'CUSTOMER' }] }) } }
+    return { value: { exitCode: 0, stdout: JSON.stringify(reply), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'Atlas Lojistik faturası' } as never)
+
+  expect(sent).toContain('SKILL-METNI')
+  expect(sent).toContain('Müşterilerimiz: Atlas Lojistik')
+  expect(out.text).toBe('[MASKED:CUSTOMER] faturası')
 })

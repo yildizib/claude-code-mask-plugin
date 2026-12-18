@@ -1,6 +1,6 @@
 {
   "name": "mask",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Masks secrets and personal data in prompts and shell output before the model sees them; blocks reading .env-style files.",
   "userConfig": {
     "terms": {
@@ -13,6 +13,12 @@
       "type": "string",
       "title": "Local Ollama model (optional)",
       "description": "Name of a LOCAL Ollama model that finds person names, e.g. gemma4:e2b. Empty = off. Cloud models (…:cloud) are refused. Ollama must be running on 127.0.0.1:11434.",
+      "default": ""
+    },
+    "llmGuide": {
+      "type": "string",
+      "title": "Extra rules for the model (optional)",
+      "description": "Plain-language hints added to the model's instructions, e.g. 'Müşterilerimiz: Atlas Lojistik, Demir Çelik. Kod adları: Phoenix.' Longer instructions and examples go in llm/skill.md.",
       "default": ""
     }
   },
