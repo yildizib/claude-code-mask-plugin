@@ -136,7 +136,9 @@ Run `/reload-plugins` after changing files.
 ## Develop
 
 ```bash
-claude plugin validate .
+claude plugin validate .      # manifest + types
+claude plugin test .          # the mod's own tests
+./test/install.test.sh        # install.sh against a fake Ollama in a temp dir (installs nothing)
 ```
 
 Layout: `.claude-plugin/plugin.json` (manifest), `.claude-plugin/marketplace.json` (install catalog), `hooks/hooks.json` and `hooks/register.tsx` (the mod).

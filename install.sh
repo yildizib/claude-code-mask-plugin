@@ -12,7 +12,7 @@ set -euo pipefail
 MODEL="gemma4:e2b"
 ASSUME_YES=0
 WRITE_SETTINGS=1
-HOST="http://127.0.0.1:11434"
+HOST="${OLLAMA_HOST_URL:-http://127.0.0.1:11434}"  # override only for tests
 SETTINGS="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
 
 say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
