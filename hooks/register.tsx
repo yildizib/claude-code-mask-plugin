@@ -170,9 +170,14 @@ export const remove = async ($: EngineInterface, index: number): Promise<string>
 }
 
 // --- Dosya taraması (docx / xlsx / pptx / csv / txt): maskelenemez, yalnızca uyarır ---
-const EXTRACT = String.raw`import sys,io,zipfile,re,base64,os
+const EXTRACT = String.raw`import sys,io,zipfile,re,base64,os,subprocess,shutil,tempfile
 mode=sys.argv[1]
-raw=base64.b64decode(sys.stdin.read()) if mode=='stdin' else open(os.path.expanduser(sys.argv[2]),'rb').read()
+path=os.path.expanduser(sys.argv[2]) if len(sys.argv)>2 and sys.argv[2] else ''
+swift=sys.argv[3] if len(sys.argv)>3 else ''
+if mode=='b64':
+  if os.path.getsize(path)>8000000: sys.exit(2)
+  sys.stdout.write(base64.b64encode(open(path,'rb').read()).decode()); sys.exit(0)
+raw=base64.b64decode(sys.stdin.read()) if mode=='stdin' else open(path,'rb').read()
 out=''
 if raw[:2]==b'PK':
   try:
@@ -184,12 +189,24 @@ if raw[:2]==b'PK':
         out+=re.sub(r'<[^>]+>',' ',x)+'\n'
   except Exception:
     pass
+elif raw[:4]==b'%PDF':
+  tmp=tempfile.NamedTemporaryFile(suffix='.pdf',delete=False); tmp.write(raw); tmp.close()
+  try:
+    if shutil.which('pdftotext'):
+      out=subprocess.run(['pdftotext','-layout',tmp.name,'-'],capture_output=True,timeout=40).stdout.decode('utf8','ignore')
+    elif shutil.which('swift') and swift:
+      out=subprocess.run(['swift',swift,tmp.name],capture_output=True,timeout=80).stdout.decode('utf8','ignore')
+  except Exception:
+    pass
+  finally:
+    os.unlink(tmp.name)
 else:
   out=raw.decode('utf8','ignore')
 sys.stdout.write(out[:3000000])`
 
-const SCANNABLE = /\.(docx|xlsx|xlsm|pptx|csv|txt)$/i
-const PATHS = /(?:^|[\s@"'])((?:~|\.{0,2})\/?[^\s"'<>|@]+\.(?:docx|xlsx|xlsm|pptx|csv|txt))(?=$|[\s"',.;:)])/gi
+const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i
+const SCANNABLE = /\.(docx|xlsx|xlsm|pptx|csv|txt|pdf|png|jpe?g|gif|webp|bmp)$/i
+const PATHS = /(?:^|[\s@"'])((?:~|\.{0,2})\/?[^\s"'<>|@]+\.(?:docx|xlsx|xlsm|pptx|csv|txt|pdf|png|jpe?g|gif|webp|bmp))(?=$|[\s"',.;:)])/gi
 
 const countTags = (masked: string): string => {
   const counts = new Map<string, number>()
@@ -333,16 +350,46 @@ export const scanText = async ($: EngineInterface, text: string, rules: readonly
   return out === text ? '' : countTags(out)
 }
 
-export const readPath = async ($: EngineInterface, path: string): Promise<string> => {
+// The model reads the text off a picture (vision); '' when it cannot or sees none.
+export const ocrImage = async ($: EngineInterface, ner: Ner, b64: string): Promise<string> => {
+  if (!ner.on || b64 === '') return ''
   try {
-    const r = await $.process.run(['python3', '-c', EXTRACT, 'path', path], { timeoutMs: 20000 })
+    const body = JSON.stringify({
+      model: ner.model,
+      stream: false,
+      think: false,
+      options: { temperature: 0, num_predict: 1500 },
+      messages: [{ role: 'user', content: 'Görseldeki tüm metni satır satır, olduğu gibi yaz. Yorum ekleme. Metin yoksa boş bırak.', images: [b64] }],
+    })
+    const r = await $.process.run(
+      ['curl', '-s', '--max-time', '90', '-H', 'Content-Type: application/json', '--data-binary', '@-', LLM_URL],
+      { stdin: body, timeoutMs: 95000 },
+    )
+    if (r.exitCode !== 0) return ''
+    return ((JSON.parse(r.stdout) as { message?: { content?: string } }).message?.content ?? '').trim()
+  } catch {
+    return ''
+  }
+}
+
+// The text of a file at `path`: documents and PDFs by extraction, pictures by the vision model.
+export const readPath = async ($: EngineInterface, path: string, ner: Ner): Promise<string> => {
+  const swift = `${$.plugin.root}/tools/pdftext.swift`
+  try {
+    if (IMAGE.test(path)) {
+      if (!ner.on) return ''
+      const r = await $.process.run(['python3', '-c', EXTRACT, 'b64', path, swift], { timeoutMs: 20000 })
+      return r.exitCode === 0 ? await ocrImage($, ner, r.stdout.trim()) : ''
+    }
+    const r = await $.process.run(['python3', '-c', EXTRACT, 'path', path, swift], { timeoutMs: 100000 })
     return r.exitCode === 0 ? r.stdout : ''
   } catch {
     return ''
   }
 }
 
-export const scanAttachment = async ($: EngineInterface, id: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
+// An attachment's text (document, PDF) or the words in a picture; summarised, never the values.
+export const scanAttachment = async ($: EngineInterface, id: string, type: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
   try {
     let b64 = ''
     let at: number | undefined
@@ -353,7 +400,8 @@ export const scanAttachment = async ($: EngineInterface, id: string, rules: read
       at = part.next
       if (at === undefined) break
     }
-    const r = await $.process.run(['python3', '-c', EXTRACT, 'stdin'], { stdin: b64, timeoutMs: 20000 })
+    if (type === 'image') return await scanText($, await ocrImage($, ner, b64), rules, ner)
+    const r = await $.process.run(['python3', '-c', EXTRACT, 'stdin', '', `${$.plugin.root}/tools/pdftext.swift`], { stdin: b64, timeoutMs: 100000 })
     return r.exitCode === 0 ? await scanText($, r.stdout, rules, ner) : ''
   } catch {
     return ''
@@ -458,23 +506,26 @@ export const register: Register = (on, options) => {
     const rules = await all($, fromConfig)
 
     for (const a of e.attachments ?? []) {
-      if (a.type !== 'document' || a.id === undefined || !SCANNABLE.test(a.filename ?? '')) continue
-      const key = `att:${a.filename}`
+      const isPicture = a.type === 'image' && ner.on
+      const isFile = a.type === 'document' && SCANNABLE.test(a.filename ?? '')
+      if (a.id === undefined || !(isPicture || isFile)) continue
+      const label = a.filename ?? (isPicture ? 'görsel' : 'ek')
+      const key = `att:${label}`
       if (approved.has(key)) continue
-      const found = await scanAttachment($, a.id, rules, ner)
+      const found = await scanAttachment($, a.id, a.type, rules, ner)
       if (found === '') continue
-      if ((await askFile($, a.filename ?? 'ek', found, false)) !== 'send') return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
+      if ((await askFile($, label, found, false)) !== 'send') return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
       approved.add(key)
     }
     const blocks: string[] = []
     for (const m of [...e.text.matchAll(PATHS)].slice(0, 5)) {
       const path = m[1] ?? ''
       if (approved.has(path) || maskedFiles.has(path)) continue
-      const raw = await readPath($, path)
+      const raw = await readPath($, path, ner)
       if (raw === '') continue
       const clean = await maskFile($, raw, rules, ner)
       if (clean === raw) continue
-      const choice = await askFile($, path, countTags(clean), true)
+      const choice = await askFile($, path, countTags(clean), !IMAGE.test(path))
       if (choice === 'cancel') return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
       if (choice === 'send') {
         approved.add(path)
@@ -504,11 +555,11 @@ export const register: Register = (on, options) => {
     const known = maskedFiles.get(e.file_path)
     if (known !== undefined) return { deny: maskedNotice(e.file_path, known) }
     if (SCANNABLE.test(e.file_path) && !approved.has(e.file_path)) {
-      const raw = await readPath($, e.file_path)
+      const raw = await readPath($, e.file_path, ner)
       if (raw !== '') {
         const clean = await maskFile($, raw, await all($, fromConfig), ner)
         if (clean !== raw) {
-          const choice = await askFile($, e.file_path, countTags(clean), true)
+          const choice = await askFile($, e.file_path, countTags(clean), !IMAGE.test(e.file_path))
           if (choice === 'cancel') return { deny: 'mask: dosya hassas veri içeriyor, okuma iptal edildi.' }
           if (choice === 'mask') {
             const text = clean.slice(0, 60000)

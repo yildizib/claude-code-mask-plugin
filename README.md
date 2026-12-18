@@ -85,14 +85,24 @@ Matching ignores case, including Turkish `i`/`İ`/`ı`/`I`; longer rules win. Wi
 
 The plugin config menu also has a **Custom terms** field (`a -> B; c`) with the same term syntax, for rules you want kept in settings.
 
-## Files (Word, Excel, PowerPoint, CSV, TXT)
+## Files, PDFs and pictures
 
-When a prompt carries a `.docx`, `.xlsx`, `.xlsm`, `.pptx`, `.csv` or `.txt` file, the mod reads its text with the system `python3` and runs the same rules (and NER, if on) over it. If anything sensitive is found it asks **before** sending, naming the file and counting findings by type (never the values):
+When a prompt carries a `.docx`, `.xlsx`, `.xlsm`, `.pptx`, `.csv`, `.txt`, `.pdf` or a picture (`.png`, `.jpg`, `.gif`, `.webp`, `.bmp`), as an attachment, as an `@path` in the text, or as a `Read` of that path, the mod gets the file's text and runs the same rules (and the local model, if on) over it. If anything sensitive is found it asks **before** sending, naming the file and counting findings by type (never the values).
 
-- **A path** (`@/path/rapor.xlsx` in the text, or a `Read` of that path): *Maskeli gönder* (the model gets only the masked text of the file; a later `Read` of it is answered with the masked text too), *Olduğu gibi gönder*, or *Vazgeç*.
-- **An attachment** (dropped into the chat): its bytes cannot be rewritten, so the choice is *Gönder* as is or *Vazgeç*. To send it masked, reference the file by path instead.
+| File | How its text is read |
+|---|---|
+| Word, Excel, PowerPoint, CSV, TXT | extracted with the system `python3` |
+| PDF | `pdftotext` if installed, else macOS PDFKit through `tools/pdftext.swift`. A scanned PDF (only a picture of text) has no text and passes unchecked |
+| Pictures | the **local vision model** reads the text off the picture, so this needs the Ollama option (see below); without it a picture passes unchecked |
 
-Dismissing the dialog cancels. Each file is asked once per session. Files it cannot read (no `python3`, PDFs, images) pass unchecked.
+What you can choose:
+
+- **A path** to a text-based file (`@/path/rapor.xlsx`, a PDF, or a `Read` of it): *Maskeli gönder* (the model gets only the masked text of the file; a later `Read` of it is answered with the masked text too), *Olduğu gibi gönder*, or *Vazgeç*.
+- **A picture, or anything dropped into the chat as an attachment:** its bytes cannot be rewritten, so the choice is *Gönder* as is or *Vazgeç*. To send a document masked, reference it by path instead.
+
+Dismissing the dialog cancels. Each file is asked once per session. Reading a picture takes about a second or two.
+
+Checked end to end with real files (a Word file made by `textutil`, a minimal Excel file, CSV, TXT, a PDF and a PNG, each in a sensitive and a clean version): all six sensitive files were flagged and all six clean ones passed. In the PDF, PNG and TXT the model did not pick out the name, the flag came from the e-mail, phone, IBAN and amount rules; names are the model's weakest spot.
 
 ## Names with a local Ollama model (optional, off by default)
 
@@ -103,6 +113,7 @@ Setup: run `./install.sh` (see Quick start), or do it by hand: have Ollama runni
 - **Cloud models are refused.** A name ending in `:cloud` or `-cloud` would send your text to a remote service, so the mod ignores it and shows a toast.
 - **Teaching the model (its "skill").** The instructions it follows are the file [llm/skill.md](llm/skill.md): what to look for, what to ignore, and worked examples. Edit it, then `/reload-plugins`. It finds four types: `PERSON`, `CUSTOMER` (a firm that is *your* customer), `PROJECT` (a secret project or code name) and `ADDRESS`, masked as `[MASKED:PERSON]` etc. For quick company-specific hints without touching the file, use the plugin option **Extra rules for the model**, for example `Müşterilerimiz: Atlas Lojistik, Demir Çelik. Kod adları: Phoenix.`; it is appended to the instructions. If the file cannot be read, a short built-in text is used.
 - **Speed and accuracy** (9 sample sentences, `gemma4:e2b`, warm): about 70-250 ms per call. With the skill and extra rules it found `kemal aksoy`, `ali veli`, `selim bey`, `Ayşe Hanım`, a listed customer, a listed code name and a street address, and ignored banks, dates and versions. It is still not perfect: it can miss a name in one phrasing and catch it in another, and it may name something that is not in the text (that is harmless, only text really present is replaced) or return a shortened form that does not match ("Kuzey" for "Proje Kuzey"). Treat it as an extra net on top of the rules, never a guarantee.
+- **Pictures:** the same model reads text off screenshots and photos (it has a vision mode), so sensitive text inside a picture triggers the question too.
 - **Size limits:** the first 9,000 characters of a prompt or shell output (3,000 per call) and the first 30,000 of a file go through the model; the rules always cover everything.
 - If Ollama does not answer, only the rules apply and one toast says so, so a name may pass in that case.
 

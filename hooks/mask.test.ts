@@ -184,3 +184,77 @@ test('the model gets the skill file plus the person\'s extra rules', { options: 
   expect(sent).toContain('Müşterilerimiz: Atlas Lojistik')
   expect(out.text).toBe('[MASKED:CUSTOMER] faturası')
 })
+
+const pictureMock = (on: any, ocrText: string) => {
+  on('process.run', (_: unknown, e: unknown) => {
+    const raw = JSON.stringify(e)
+    const argv = (e as { argv: string[] }).argv
+    const out = argv[0] === 'curl'
+      ? JSON.stringify({ message: { content: raw.includes('images') ? ocrText : JSON.stringify({ items: [] }) } })
+      : 'QUJD' // base64 of the picture file
+    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+}
+
+test('a picture with sensitive text asks first (vision model reads it)', { options: { llmModel: 'gemma4:e2b' } }, async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  pictureMock(on, 'Tel: 0532 123 45 67 ali@firma.com')
+  let asked = ''
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    asked = JSON.stringify(e)
+    return { deny: 'dismissed' }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'bu ekran görüntüsüne bak @/tmp/foto.png' } as never)
+
+  expect(asked).toContain('foto.png')
+  expect(asked).toContain('1 PHONE')
+  expect(asked).toContain('maskelenemez') // a picture cannot be masked: only send as is or cancel
+  expect('drop' in out).toBe(true)
+})
+
+test('a picture with nothing sensitive goes through without a question', { options: { llmModel: 'gemma4:e2b' } }, async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  pictureMock(on, 'Toplanti 12:30. Surum 2.1.352.')
+  let asked = ''
+  on('tool.call', { tool: 'AskUserQuestion' }, () => {
+    asked = 'asked'
+    return { deny: 'dismissed' }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'bak @/tmp/temiz.png' } as never)
+
+  expect(asked).toBe('')
+  expect('drop' in out).toBe(false)
+})
+
+test('without the local model a picture cannot be read, so it passes unchecked', async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  pictureMock(on, 'ali@firma.com')
+  let asked = ''
+  on('tool.call', { tool: 'AskUserQuestion' }, () => {
+    asked = 'asked'
+    return { deny: 'dismissed' }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'bak @/tmp/foto.png' } as never)
+
+  expect(asked).toBe('')
+})
