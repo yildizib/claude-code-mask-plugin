@@ -18,7 +18,7 @@ It rewrites what you type and what shell commands print, and it blocks access to
 |---|---|
 | `API_KEY` | `sk-...`, `sk-ant-...`, `ghp_...`, `github_pat_...`, `xox*-...`, `AKIA...`, `AIza...` |
 | `TOKEN` / `JWT` / `PRIVATE_KEY` | `Bearer ...`, `eyJ...` JWTs, PEM private key blocks |
-| `SECRET` | the value in `*_PASSWORD=`, `*_TOKEN=`, `*_SECRET=`, `*_API_KEY=` style assignments |
+| `SECRET` | the value in `*_PASSWORD=`, `*_TOKEN=`, `*_SECRET=`, `*_API_KEY=` style assignments, and the value after `şifre`, `parola`, `pin`, `password`, `pass`, `secret`, `token` (with `:` or `=` any value of 4+ characters; with only a space, the value must contain a digit, so "token limit" is kept) |
 | `EMAIL` | `name@example.com` |
 | `PHONE` | Turkish mobile numbers (`0532 123 45 67`, `+90 ...`) and other `+country` numbers |
 | `TCKN` | 11-digit Turkish ID numbers, checksum-validated (random 11-digit numbers are kept) |

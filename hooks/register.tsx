@@ -42,6 +42,9 @@ export const maskText = (input: string): string => {
     /\b((?:[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Z0-9_]*)\s*[=:]\s*["']?)([^\s"']{6,})/gi,
     `$1${tag('SECRET')}`,
   )
+  const KW = '(?:[şŞsS][iİıI]fre\\p{L}*|parola\\p{L}*|pin|password|passwd|pass|pwd|secret|token)'
+  t = t.replace(new RegExp(`(?<![\\p{L}\\d_])(${KW}\\s*[:=]\\s*["']?)([^\\s"']{4,})`, 'giu'), `$1${tag('SECRET')}`)
+  t = t.replace(new RegExp(`(?<![\\p{L}\\d_])(${KW}[ \\t]+["']?)(?=[^\\s"']*\\d)([^\\s"']{4,})`, 'giu'), `$1${tag('SECRET')}`)
   t = t.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, tag('EMAIL'))
   t = t.replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g, m =>
     m.replace(/\s/g, '').length >= 15 ? tag('IBAN') : m,
