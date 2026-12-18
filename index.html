@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mask: keep customer data out of Claude Code</title>
+<meta name="description" content="An open-source Claude Code mod that masks customer data, personal data and secrets in your prompts, shell output and files before the model sees them. Runs on your machine.">
+<meta property="og:title" content="mask: keep customer data out of Claude Code">
+<meta property="og:description" content="Open-source Claude Code mod: masks customer data and secrets before the model sees them. Rules plus an optional local model. MIT.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#E9EEF0">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23101B2D'/%3E%3Crect x='6' y='9' width='20' height='5' fill='%23FFD93D'/%3E%3Crect x='6' y='18' width='13' height='5' fill='%23E9EEF0'/%3E%3C/svg%3E">
+<style>
+:root{
+  --paper:#E9EEF0; --panel:#F7F9FA; --ink:#101B2D; --graphite:#46566A; --rule:#BCC7CF; --mark:#FFD93D;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 var(--sans)}
+html[lang=tr] [lang=en],html[lang=en] [lang=tr]{display:none!important}
+a{color:inherit;text-underline-offset:.18em;text-decoration-thickness:.08em}
+a:hover{text-decoration-thickness:.16em}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:2px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 clamp(20px,4vw,40px)}
+
+/* top bar */
+.bar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0;border-bottom:1px solid var(--rule)}
+.brand{font:700 1.15rem var(--serif);letter-spacing:-.01em;text-decoration:none;display:flex;align-items:center;gap:10px}
+.brand i{display:inline-block;width:26px;height:18px;background:var(--ink);position:relative}
+.brand i::after{content:"";position:absolute;left:5px;right:9px;top:6px;height:6px;background:var(--mark)}
+.nav{display:flex;align-items:center;gap:22px;font-size:.95rem}
+.lang{display:inline-flex;border:1.5px solid var(--ink);border-radius:999px;overflow:hidden}
+.lang button{font:600 .85rem var(--sans);border:0;background:transparent;color:var(--ink);padding:6px 14px;cursor:pointer}
+.lang button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:clamp(28px,5vw,64px);padding:clamp(40px,7vw,88px) 0 clamp(48px,7vw,88px);align-items:start}
+h1{font:800 clamp(2.5rem,5.6vw,4.4rem)/1.02 var(--serif);letter-spacing:-.025em;margin:0 0 22px}
+.lead{font-size:1.15rem;color:var(--graphite);max-width:34em;margin:0 0 28px}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-block;padding:13px 22px;font-weight:650;text-decoration:none;border:2px solid var(--ink);border-radius:3px}
+.btn.solid{background:var(--ink);color:var(--paper)}
+.btn.solid:hover{background:#1c2c47}
+.btn.line:hover{background:var(--ink);color:var(--paper)}
+
+/* the redaction demo */
+.demo{display:grid;gap:0;border:2px solid var(--ink);background:var(--panel);box-shadow:8px 8px 0 var(--ink)}
+.pane{padding:16px 18px 18px}
+.pane+.pane{border-top:2px solid var(--ink);background:var(--ink);color:var(--paper)}
+.pane h2{font:650 .88rem var(--sans);margin:0 0 10px;color:var(--graphite)}
+.pane+.pane h2{color:#AEBBC9}
+.pane textarea,.pane .out{width:100%;min-height:9.2em;margin:0;font:400 .93rem/1.7 var(--mono);white-space:pre-wrap;word-break:break-word;border:0;background:transparent;color:inherit;resize:vertical;padding:0}
+.pane textarea:focus-visible{outline-offset:6px}
+.out mark{background:var(--mark);color:var(--ink);padding:1px 5px;border-radius:2px;font-weight:600;font-size:.86em;white-space:nowrap}
+.stamp .out mark{animation:wipe .45s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i)*170ms + 600ms);background-image:linear-gradient(var(--mark),var(--mark));background-size:100% 100%;background-repeat:no-repeat}
+@keyframes wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+.note{margin:12px 0 0;font-size:.85rem;color:var(--graphite);max-width:46em}
+
+/* sections */
+section.row{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:clamp(20px,4vw,56px);padding:clamp(36px,5vw,60px) 0;border-top:1px solid var(--rule)}
+section.row>h2{font:750 1.55rem/1.15 var(--serif);letter-spacing:-.015em;margin:0}
+dl.list{margin:0;display:grid}
+dl.list div{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:6px 22px;padding:14px 0;border-bottom:1px solid var(--rule)}
+dl.list div:first-child{padding-top:0}
+dl.list div:last-child{border-bottom:0}
+dt{font-weight:650}
+dd{margin:0;color:var(--graphite)}
+code,.tag{font:500 .88em var(--mono)}
+.tag{background:var(--mark);color:var(--ink);padding:1px 6px;border-radius:2px;white-space:nowrap}
+.prose p{margin:0 0 14px;max-width:38em}
+.prose p:last-child{margin-bottom:0}
+.cmd{display:flex;align-items:stretch;border:2px solid var(--ink);background:var(--ink);color:var(--paper);margin:0 0 14px;max-width:100%;min-width:0}
+.cmd pre{margin:0;padding:14px 16px;font:500 .9rem/1.5 var(--mono);overflow-x:auto;flex:1;min-width:0;white-space:pre}
+.cmd button{font:650 .85rem var(--sans);border:0;border-left:2px solid var(--paper);background:var(--mark);color:var(--ink);padding:0 18px;cursor:pointer}
+.cmd button:hover{background:#ffe36e}
+.steps{margin:0;padding:0;list-style:none;counter-reset:s;max-width:44em}
+.steps li{counter-increment:s;display:grid;grid-template-columns:2.2em 1fr;padding:12px 0;border-bottom:1px solid var(--rule)}
+.steps li:first-child{padding-top:0}
+.steps li:last-child{border-bottom:0}
+.steps li::before{content:counter(s);font:750 1.15rem/1.4 var(--serif)}
+.limits{margin:0;padding:0;list-style:none}
+.limits li{padding:11px 0 11px 22px;border-bottom:1px solid var(--rule);position:relative;max-width:42em}
+.limits li:last-child{border-bottom:0}
+.limits li::before{content:"";position:absolute;left:0;top:1.15em;width:10px;height:10px;background:var(--ink)}
+footer{border-top:2px solid var(--ink);padding:28px 0 48px;display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between;color:var(--graphite);font-size:.92rem}
+footer a{color:var(--ink)}
+
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr}
+  section.row{grid-template-columns:1fr;gap:16px}
+  dl.list div{grid-template-columns:1fr}
+  .cmd pre{white-space:pre-wrap;word-break:break-all}
+  .cmd button{padding:0 14px}
+}
+@media (prefers-reduced-motion:reduce){
+  .stamp .out mark{animation:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="bar">
+  <a class="brand" href="#top"><i aria-hidden="true"></i>mask</a>
+  <nav class="nav" aria-label="Site">
+    <a href="https://github.com/yildizib/claude-code-mask-plugin">GitHub</a>
+    <span class="lang" role="group" aria-label="Language / Dil">
+      <button type="button" data-set="tr" aria-pressed="false">TR</button>
+      <button type="button" data-set="en" aria-pressed="true">EN</button>
+    </span>
+  </nav>
+</header>
+
+<main id="top">
+<div class="hero">
+  <div>
+    <h1 lang="en">Keep customer data out of Claude.</h1>
+    <h1 lang="tr">Müşteri verisi Claude'a gitmesin.</h1>
+    <p class="lead" lang="en">mask is an open-source mod for Claude Code. While you work on real files, logs and conversations, it masks sensitive data before the model sees it, so you get the help without sending the private part.</p>
+    <p class="lead" lang="tr">mask, Claude Code için açık kaynaklı bir moddur. Gerçek dosyalar, loglar ve yazışmalar üzerinde çalışırken hassas veriyi model görmeden maskeler; yardımı alırsınız, özel kısmı göndermezsiniz.</p>
+    <div class="cta">
+      <a class="btn solid" href="#install"><span lang="en">How to use it</span><span lang="tr">Nasıl kullanılır</span></a>
+      <a class="btn line" href="https://github.com/yildizib/claude-code-mask-plugin"><span lang="en">Source on GitHub</span><span lang="tr">Kaynak kod GitHub'da</span></a>
+    </div>
+  </div>
+
+  <div>
+    <div class="demo stamp" id="demo">
+      <div class="pane">
+        <h2 id="in-h"><span lang="en">You type (edit it)</span><span lang="tr">Siz yazarsınız (değiştirebilirsiniz)</span></h2>
+        <textarea id="src" aria-labelledby="in-h" spellcheck="false" rows="6">selam Selim Bey, müşterimiz Ali Veli size 2 milyon tl borcu varmış.
+Fatura için ali@firma.com ya da 0532 123 45 67.
+IBAN TR33 0006 1005 1978 6457 8413 26
+şifre: kedi2026</textarea>
+      </div>
+      <div class="pane">
+        <h2 id="out-h"><span lang="en">Claude receives</span><span lang="tr">Claude'a ulaşan</span></h2>
+        <div class="out" id="out" role="status" aria-labelledby="out-h"></div>
+      </div>
+    </div>
+    <p class="note" lang="en">This box runs a subset of the rules in your browser, nothing is sent anywhere. Names such as "Selim Bey" stay visible here: finding them is the job of the local model, which does not run in a web page.</p>
+    <p class="note" lang="tr">Bu kutu kuralların bir bölümünü tarayıcınızda çalıştırır, hiçbir şey gönderilmez. "Selim Bey" gibi isimler burada görünür kalır: onları bulmak yerel modelin işidir ve bir web sayfasında çalışmaz.</p>
+  </div>
+</div>
+
+<section class="row" id="what">
+  <h2><span lang="en">What it is</span><span lang="tr">Nedir</span></h2>
+  <div class="prose" lang="en">
+    <p>mask is a small open-source mod for Claude Code. It sits between your work and the model: what you type, what a command prints and what a file contains is checked first, and sensitive values are replaced with labels such as <span class="tag">[MASKED:EMAIL]</span> before Claude reads them.</p>
+    <p>It combines fixed rules (patterns, checksums, keywords) with an optional small model that runs on your own computer. It is a community project built on Claude Code's mod system.</p>
+  </div>
+  <div class="prose" lang="tr">
+    <p>mask, Claude Code için küçük, açık kaynaklı bir moddur. İşiniz ile model arasında durur: yazdığınız, bir komutun yazdığı ve bir dosyanın içindeki her şey önce kontrol edilir; hassas değerler Claude okumadan önce <span class="tag">[MASKED:EMAIL]</span> gibi etiketlerle değiştirilir.</p>
+    <p>Sabit kuralları (kalıplar, sağlama toplamları, anahtar kelimeler) kendi bilgisayarınızda çalışan, isteğe bağlı küçük bir modelle birleştirir. Claude Code'un mod sistemi üzerine kurulmuş bir topluluk projesidir.</p>
+  </div>
+</section>
+
+<section class="row" id="why">
+  <h2><span lang="en">Why it is needed</span><span lang="tr">Neden gerekli</span></h2>
+  <div class="prose" lang="en">
+    <p>Real work comes with real data. You paste a log, open a customer spreadsheet or run a query against a live system, and names, balances, phone numbers and keys travel to the model along with the task.</p>
+    <p>Most of the time Claude does not need them. It can fix the bug or reshape the sheet just as well when it reads <span class="tag">[MASKED:PERSON]</span> and <span class="tag">[MASKED:AMOUNT]</span>: the structure stays, the private part goes. That helps with customer privacy, with company rules and privacy law (KVKK, GDPR, for example), and with plain accidents such as pasting a live API key.</p>
+    <p>It does not replace your own policy. Check what your organisation allows.</p>
+  </div>
+  <div class="prose" lang="tr">
+    <p>Gerçek iş, gerçek veriyle gelir. Bir log yapıştırırsınız, müşteri tablosu açarsınız ya da canlı bir sisteme sorgu çalıştırırsınız; isimler, bakiyeler, telefonlar ve anahtarlar görevle birlikte modele gider.</p>
+    <p>Çoğu zaman Claude'un bunlara ihtiyacı yoktur. <span class="tag">[MASKED:PERSON]</span> ve <span class="tag">[MASKED:AMOUNT]</span> gördüğünde de hatayı aynı şekilde çözer, tabloyu aynı şekilde düzenler: yapı kalır, özel kısım gider. Bu; müşteri gizliliğine, şirket kurallarına ve gizlilik mevzuatına (örneğin KVKK, GDPR), ayrıca canlı bir API anahtarını yapıştırmak gibi basit kazalara karşı işe yarar.</p>
+    <p>Kendi politikanızın yerini tutmaz. Kurumunuzun neye izin verdiğini kontrol edin.</p>
+  </div>
+</section>
+
+<section class="row" id="how">
+  <h2><span lang="en">How it works</span><span lang="tr">Nasıl çalışır</span></h2>
+  <ol class="steps" lang="en">
+    <li>You write a message, run a command or attach a file.</li>
+    <li>mask checks it on your machine: rules first, then, if you set it up, a small local model for names and pictures.</li>
+    <li>Sensitive values become labels. For files, it asks you first.</li>
+    <li>Claude works with the masked version and answers in terms of the labels.</li>
+  </ol>
+  <ol class="steps" lang="tr">
+    <li>Bir mesaj yazarsınız, komut çalıştırırsınız ya da dosya eklersiniz.</li>
+    <li>mask bunu makinenizde kontrol eder: önce kurallar, kurduysanız isimler ve resimler için küçük yerel model.</li>
+    <li>Hassas değerler etiket olur. Dosyalarda önce size sorar.</li>
+    <li>Claude maskeli sürümle çalışır ve cevabını etiketler üzerinden verir.</li>
+  </ol>
+</section>
+
+<section class="row" id="hides">
+  <h2><span lang="en">What it hides</span><span lang="tr">Neyi gizler</span></h2>
+  <dl class="list">
+    <div lang="en"><dt>Secrets</dt><dd>API keys and tokens (<code>sk-</code>, <code>ghp_</code>, <code>AKIA</code>, JWT, private keys), passwords after <code>password</code>, <code>şifre</code>, <code>pin</code>, and the password inside a connection string.</dd></div>
+    <div lang="tr"><dt>Sırlar</dt><dd>API anahtarları ve token'lar (<code>sk-</code>, <code>ghp_</code>, <code>AKIA</code>, JWT, özel anahtarlar), <code>şifre</code>, <code>parola</code>, <code>pin</code>, <code>password</code> sonrası gelen değer ve bağlantı adreslerindeki parola.</dd></div>
+    <div lang="en"><dt>Personal data</dt><dd>E-mail, phone numbers, Turkish ID numbers (checksum checked), IBAN, card numbers (Luhn checked), birth dates, passport and plate numbers after their keyword.</dd></div>
+    <div lang="tr"><dt>Kişisel veri</dt><dd>E-posta, telefon, TC kimlik no (sağlaması kontrol edilir), IBAN, kart no (Luhn kontrolü), doğum tarihi, anahtar kelimesi olan pasaport ve plaka.</dd></div>
+    <div lang="en"><dt>Money</dt><dd>Amounts with a currency (<code>2 milyon tl</code>, <code>$1.200</code>) and figures after salary, balance, revenue or debt.</dd></div>
+    <div lang="tr"><dt>Para</dt><dd>Para birimli tutarlar (<code>2 milyon tl</code>, <code>$1.200</code>) ve maaş, bakiye, ciro, borç gibi kelimelerden sonra gelen rakamlar.</dd></div>
+    <div lang="en"><dt>People and customers</dt><dd>With a small local model: person names, your customers, secret project names and street addresses. Add your own with <code>ad soyad -&gt; MÜŞTERİ_1</code> or a regular expression.</dd></div>
+    <div lang="tr"><dt>Kişi ve müşteri</dt><dd>Küçük bir yerel modelle: kişi adları, müşterileriniz, gizli proje adları ve açık adresler. Kendi kuralınızı <code>ad soyad -&gt; MÜŞTERİ_1</code> ya da düzenli ifadeyle ekleyin.</dd></div>
+  </dl>
+</section>
+
+<section class="row" id="where">
+  <h2><span lang="en">Where it works</span><span lang="tr">Nerede çalışır</span></h2>
+  <dl class="list">
+    <div lang="en"><dt>Your prompt</dt><dd>Masked before it leaves for the model. A small toast tells you it happened.</dd></div>
+    <div lang="tr"><dt>Mesajınız</dt><dd>Modele gitmeden önce maskelenir. Küçük bir uyarı bunu size bildirir.</dd></div>
+    <div lang="en"><dt>Shell output</dt><dd>Whatever a command prints is masked on its way back to the model. Secret files (dotenv, SSH keys, <code>.pem</code>) are blocked.</dd></div>
+    <div lang="tr"><dt>Komut çıktısı</dt><dd>Bir komutun yazdığı her şey modele dönerken maskelenir. Gizli dosyalar (dotenv, SSH anahtarları, <code>.pem</code>) engellenir.</dd></div>
+    <div lang="en"><dt>Files</dt><dd>Word, Excel, PowerPoint, CSV, text and PDF are read and checked. If something sensitive is inside, you are asked: send masked, send as is, or cancel.</dd></div>
+    <div lang="tr"><dt>Dosyalar</dt><dd>Word, Excel, PowerPoint, CSV, metin ve PDF okunup kontrol edilir. İçinde hassas veri varsa sorulur: maskeli gönder, olduğu gibi gönder ya da vazgeç.</dd></div>
+    <div lang="en"><dt>Pictures</dt><dd>The local vision model reads the text in a screenshot or photo. If it finds something sensitive you are asked before it is sent.</dd></div>
+    <div lang="tr"><dt>Resimler</dt><dd>Yerel görsel model ekran görüntüsündeki ya da fotoğraftaki yazıyı okur. Hassas bir şey bulursa gönderilmeden önce size sorulur.</dd></div>
+  </dl>
+</section>
+
+<section class="row" id="local">
+  <h2><span lang="en">Local, not cloud</span><span lang="tr">Bulut değil, yerel</span></h2>
+  <div class="prose" lang="en">
+    <p>The rules run inside Claude Code. Names, customers and pictures are handled by a small model in <a href="https://ollama.com">Ollama</a> (tested with <code>gemma4:e2b</code>) that talks only to <code>127.0.0.1</code>. The mod sends your text nowhere else, and it refuses cloud model names so a setting cannot quietly route your data off the machine.</p>
+    <p>The model is optional. Without it the rules still work; only names and pictures go unchecked.</p>
+  </div>
+  <div class="prose" lang="tr">
+    <p>Kurallar Claude Code'un içinde çalışır. İsimleri, müşterileri ve resimleri <a href="https://ollama.com">Ollama</a> üzerindeki küçük bir model (<code>gemma4:e2b</code> ile denendi) işler; yalnızca <code>127.0.0.1</code> ile konuşur. Mod metninizi başka hiçbir yere göndermez, bulut model adlarını da reddeder; bir ayar verinizi sessizce makinenizin dışına yönlendiremez.</p>
+    <p>Model isteğe bağlıdır. Olmadan da kurallar çalışır; yalnızca isimler ve resimler kontrol edilmez.</p>
+  </div>
+</section>
+
+<section class="row" id="install">
+  <h2><span lang="en">How to use it</span><span lang="tr">Nasıl kullanılır</span></h2>
+  <div class="prose">
+    <p lang="en"><strong>1. Install</strong> in Claude Code (2.1.275 or later):</p>
+    <p lang="tr"><strong>1. Kurun</strong> Claude Code içinde (2.1.275 veya üzeri):</p>
+    <div class="cmd"><pre id="c1">/plugin install mask --marketplace yildizib/claude-code-mask-plugin</pre><button type="button" data-copy="c1"><span lang="en">Copy</span><span lang="tr">Kopyala</span></button></div>
+    <p lang="en"><strong>2. Work as usual.</strong> There is nothing to click. Every message and every command output is checked. Run <code>/reload-plugins</code> once and send a message with a fake e-mail to see it work.</p>
+    <p lang="tr"><strong>2. Her zamanki gibi çalışın.</strong> Tıklanacak bir şey yok. Her mesaj ve her komut çıktısı kontrol edilir. Bir kez <code>/reload-plugins</code> yazıp uydurma bir e-posta içeren mesaj göndererek deneyin.</p>
+    <p lang="en"><strong>3. Add your own rules.</strong> <code>/mask</code> opens a panel: type <code>ibni haldun -&gt; MÜŞTERİ_1</code> to replace a customer name with a label of your choice, or a regular expression such as <code>/ABC-\d+/ -&gt; [PROJE]</code>.</p>
+    <p lang="tr"><strong>3. Kendi kurallarınızı ekleyin.</strong> <code>/mask</code> bir panel açar: bir müşteri adını seçtiğiniz etiketle değiştirmek için <code>ibni haldun -&gt; MÜŞTERİ_1</code> yazın ya da <code>/ABC-\d+/ -&gt; [PROJE]</code> gibi düzenli ifade kullanın.</p>
+    <p lang="en"><strong>4. Files.</strong> Mention a file by path (<code>@rapor.xlsx</code>). If it holds sensitive data, mask asks whether to send it masked, as is, or not at all.</p>
+    <p lang="tr"><strong>4. Dosyalar.</strong> Dosyayı yolla belirtin (<code>@rapor.xlsx</code>). İçinde hassas veri varsa mask; maskeli mi, olduğu gibi mi, hiç göndermeyelim mi diye sorar.</p>
+    <p lang="en"><strong>5. Optional: names and pictures.</strong> Set up the local model. The script asks before every download:</p>
+    <p lang="tr"><strong>5. İsteğe bağlı: isimler ve resimler.</strong> Yerel modeli kurun. Betik her indirmeden önce sorar:</p>
+    <div class="cmd"><pre id="c2">git clone https://github.com/yildizib/claude-code-mask-plugin.git
+cd claude-code-mask-plugin
+./install.sh</pre><button type="button" data-copy="c2"><span lang="en">Copy</span><span lang="tr">Kopyala</span></button></div>
+  </div>
+</section>
+
+<section class="row" id="limits">
+  <h2><span lang="en">What it cannot promise</span><span lang="tr">Neyi garanti etmez</span></h2>
+  <ul class="limits" lang="en">
+    <li>It is patterns plus a small model, not a guarantee. A name can be caught in one sentence and missed in another.</li>
+    <li>A file dropped into the chat as an attachment cannot be rewritten: you can send it as is or cancel. Reference it by path to send it masked.</li>
+    <li>Pictures are only checked when the local model is on. A scanned PDF that is just a picture of text passes unchecked.</li>
+    <li>If the local model does not answer, only the rules apply.</li>
+  </ul>
+  <ul class="limits" lang="tr">
+    <li>Kalıplar ve küçük bir modeldir, garanti değildir. Bir isim bir cümlede yakalanıp başka birinde kaçabilir.</li>
+    <li>Sohbete ek olarak bırakılan bir dosya yeniden yazılamaz: olduğu gibi gönderebilir ya da vazgeçebilirsiniz. Maskeli göndermek için dosyayı yolla belirtin.</li>
+    <li>Resimler yalnızca yerel model açıkken kontrol edilir. Sadece metnin resmi olan taranmış PDF kontrol edilmeden geçer.</li>
+    <li>Yerel model yanıt vermezse yalnızca kurallar uygulanır.</li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <span lang="en">Open source (MIT). Issues and contributions welcome on GitHub. A community mod, not made by or affiliated with Anthropic.</span>
+  <span lang="tr">Açık kaynak (MIT). Hata bildirimi ve katkılar GitHub'da açık. Topluluk modudur; Anthropic tarafından yapılmamıştır, bağlantısı yoktur.</span>
+  <a href="https://github.com/yildizib/claude-code-mask-plugin">github.com/yildizib/claude-code-mask-plugin</a>
+</footer>
+</div>
+
+<script>
+(function(){
+  /* language: #tr / #en wins, then the browser's language */
+  var html=document.documentElement,btns=document.querySelectorAll('.lang button');
+  function setLang(l,push){
+    html.lang=l;
+    btns.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.set===l))});
+    if(push)history.replaceState(null,'','#'+l);
+  }
+  var h=location.hash.replace('#','');
+  setLang(h==='tr'||h==='en'?h:((navigator.language||'en').toLowerCase().indexOf('tr')===0?'tr':'en'),false);
+  btns.forEach(function(b){b.addEventListener('click',function(){setLang(b.dataset.set,true)})});
+  window.addEventListener('hashchange',function(){var x=location.hash.replace('#','');if(x==='tr'||x==='en')setLang(x,false)});
+
+  /* copy buttons */
+  document.querySelectorAll('[data-copy]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var t=document.getElementById(b.dataset.copy).textContent;
+      var done=function(){var o=b.innerHTML;b.textContent=html.lang==='tr'?'Kopyalandı':'Copied';setTimeout(function(){b.innerHTML=o},1400)};
+      if(navigator.clipboard)navigator.clipboard.writeText(t).then(done,function(){});
+    });
+  });
+
+  /* a subset of the real rules, in the browser */
+  var S='\uE000',E='\uE001';
+  function luhn(d){var s=0,dbl=false;for(var i=d.length-1;i>=0;i--){var x=d.charCodeAt(i)-48;if(dbl){x*=2;if(x>9)x-=9}s+=x;dbl=!dbl}return s%10===0}
+  var rules=[
+    {tag:'SECRET',re:/(?<![\p{L}\d_])((?:şifre\p{L}*|sifre\p{L}*|parola\p{L}*|password|passwd|pin|token|secret)\s*[:=]\s*["']?)([^\s"']{4,})/giu,keep:1},
+    {tag:'API_KEY',re:/\b(?:sk-ant-[\w-]{16,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|AKIA[0-9A-Z]{16})\b/g},
+    {tag:'EMAIL',re:/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g},
+    {tag:'IBAN',re:/\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,4})?\b/g,ok:function(m){return m.replace(/\s/g,'').length>=15}},
+    {tag:'CARD',re:/\b(?:\d[ -]?){12,18}\d\b/g,ok:function(m){var d=m.replace(/\D/g,'');return d.length>=13&&d.length<=19&&luhn(d)}},
+    {tag:'PHONE',re:/(?<![\w])(?:\+90|0090|0)?[ -]?\(?5\d{2}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}(?!\d)/g},
+    {tag:'AMOUNT',re:/(?<![\p{L}\d])(?:[₺$€]\s?\d[\d.,]*|\d[\d.,]*\s?(?:(?:milyon|milyar|trilyon|bin)\s?)?(?:tl|try|lira|₺|usd|eur|euro|dolar|\$|€))(?![\p{L}\d])/giu}
+  ];
+  function mask(t){
+    rules.forEach(function(r){
+      t=t.replace(r.re,function(){
+        var a=arguments,m=a[0];
+        if(r.ok&&!r.ok(m))return m;
+        return (r.keep?a[1]:'')+S+r.tag+E;
+      });
+    });
+    return t;
+  }
+  function render(t){
+    var n=0;
+    return mask(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(new RegExp(S+'([A-Z_]+)'+E,'g'),function(_,tag){return '<mark style="--i:'+(n++)+'">[MASKED:'+tag+']</mark>'});
+  }
+  var src=document.getElementById('src'),out=document.getElementById('out'),demo=document.getElementById('demo');
+  function update(){out.innerHTML=render(src.value)}
+  src.addEventListener('input',function(){demo.classList.remove('stamp');update()});
+  update();
+})();
+</script>
+</body>
+</html>
