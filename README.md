@@ -24,7 +24,11 @@ It rewrites what you type and what shell commands print, and it blocks access to
 | `TCKN` | 11-digit Turkish ID numbers, checksum-validated (random 11-digit numbers are kept) |
 | `IBAN` | `TR33 0006 ...` and other countries |
 | `CARD` | 13-19 digit card numbers that pass the Luhn check |
-| `TERM` | your own words (see below) |
+| `PASSWORD` | the password inside a connection string (`postgres://user:pass@host`) |
+| `IP` | IPv4 addresses (except `127.0.0.1` and `0.0.0.0`) |
+| `WEBHOOK` | Slack webhook URLs; more keys: Stripe `sk_live_`, npm, SendGrid, GitLab, Hugging Face, Google OAuth, Twilio (under `API_KEY`) |
+| `VKN` / `PASSPORT` / `PLATE` / `CVV` | the value after `vergi no`, `pasaport no`, `plaka`, `cvv` / `güvenlik kodu` |
+| `TERM` | your own rules (see below) |
 
 ### Your own rules (panel and `/mask`)
 

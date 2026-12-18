@@ -92,6 +92,14 @@ export const maskText = (input: string, rules: readonly Rule[] = []): string => 
   const KW = '(?:[şŞsS][iİıI]fre\\p{L}*|parola\\p{L}*|pin|password|passwd|pass|pwd|secret|token)'
   t = t.replace(new RegExp(`(?<![\\p{L}\\d_])(${KW}\\s*[:=]\\s*["']?)([^\\s"']{4,})`, 'giu'), `$1${tag('SECRET')}`)
   t = t.replace(new RegExp(`(?<![\\p{L}\\d_])(${KW}[ \\t]+["']?)(?=[^\\s"']*\\d)([^\\s"']{4,})`, 'giu'), `$1${tag('SECRET')}`)
+  t = t.replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s:@\/]+:)[^\s@\/]+@/gi, `$1${tag('PASSWORD')}@`)
+  t = t.replace(/\b(?:[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|SG\.[\w-]{16,}\.[\w-]{16,}|glpat-[\w-]{20,}|hf_[A-Za-z0-9]{30,}|ya29\.[\w-]{20,}|SK[0-9a-f]{32})\b/g, tag('API_KEY'))
+  t = t.replace(/https:\/\/hooks\.slack\.com\/services\/[\w\/]+/g, tag('WEBHOOK'))
+  t = t.replace(/(?<![\d.])(?!127\.0\.0\.1\b|0\.0\.0\.0\b)(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.]*\d)/g, tag('IP'))
+  t = t.replace(/(vergi\s*(?:kimlik\s*)?(?:no|numaras[ıi])\s*[:=]?\s*)\d{10}(?!\d)/giu, `$1${tag('VKN')}`)
+  t = t.replace(/\b(cvv2?|cvc|güvenlik kodu)(\s*[:=]?\s*)\d{3,4}(?!\d)/giu, `$1$2${tag('CVV')}`)
+  t = t.replace(/(pasaport\s*(?:no|numaras[ıi])?\s*[:=]?\s*)[A-Z]\d{7,8}(?!\d)/giu, `$1${tag('PASSPORT')}`)
+  t = t.replace(/(plaka\s*[:=]?\s*)\d{2}\s?[A-ZÇĞİÖŞÜ]{1,3}\s?\d{2,4}(?!\d)/giu, `$1${tag('PLATE')}`)
   t = t.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, tag('EMAIL'))
   t = t.replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g, m =>
     m.replace(/\s/g, '').length >= 15 ? tag('IBAN') : m,
