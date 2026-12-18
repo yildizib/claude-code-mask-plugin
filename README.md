@@ -28,6 +28,9 @@ It rewrites what you type and what shell commands print, and it blocks access to
 | `IP` | IPv4 addresses (except `127.0.0.1` and `0.0.0.0`) |
 | `WEBHOOK` | Slack webhook URLs; more keys: Stripe `sk_live_`, npm, SendGrid, GitLab, Hugging Face, Google OAuth, Twilio (under `API_KEY`) |
 | `VKN` / `PASSPORT` / `PLATE` / `CVV` | the value after `vergi no`, `pasaport no`, `plaka`, `cvv` / `güvenlik kodu` |
+| `AMOUNT` | money after `maaş`, `ücret`, `gelir`, `bakiye`, `ciro`, `kazanç`, `prim`, `borç`, `limit`, `satış rakamı/tutarı`, `salary`, `balance`, `revenue`: `5 milyon`, `85.000 TL`, `₺42.500,50`. Needs a unit or 4+ digits; years like `2026` are kept |
+| `BIRTHDATE` | the date after `doğum tarihi`, `doğum günü`, `dob`: `14.03.1988`, `1990-05-02`, `5 Mart 1985` |
+| `TCKN` / `CARD` (keyword) | the number after `TC kimlik no`, `tckn`, `kart no`, even if the checksum fails |
 | `TERM` | your own rules (see below) |
 
 ### Your own rules (panel and `/mask`)

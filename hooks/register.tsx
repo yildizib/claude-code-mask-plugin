@@ -100,6 +100,20 @@ export const maskText = (input: string, rules: readonly Rule[] = []): string => 
   t = t.replace(/\b(cvv2?|cvc|güvenlik kodu)(\s*[:=]?\s*)\d{3,4}(?!\d)/giu, `$1$2${tag('CVV')}`)
   t = t.replace(/(pasaport\s*(?:no|numaras[ıi])?\s*[:=]?\s*)[A-Z]\d{7,8}(?!\d)/giu, `$1${tag('PASSPORT')}`)
   t = t.replace(/(plaka\s*[:=]?\s*)\d{2}\s?[A-ZÇĞİÖŞÜ]{1,3}\s?\d{2,4}(?!\d)/giu, `$1${tag('PLATE')}`)
+  // Parasal bilgi: anahtar kelime + tutar (birim varsa ya da 4+ hane)
+  t = t.replace(
+    /((?<![\p{L}\d])(?:maaş\p{L}*|maas\p{L}*|ücret\p{L}*|ucret\p{L}*|gelir\p{L}*|bakiye\p{L}*|ciro\p{L}*|hasılat\p{L}*|kazanç\p{L}*|prim\p{L}*|borç\p{L}*|limit\p{L}*|satış\s+(?:rakam\p{L}*|tutar\p{L}*|hasılat\p{L}*|ciro\p{L}*)|satışlar\p{L}*|salary|balance|revenue|turnover)[^\d\n]{0,14}?)((?:[₺$€]\s?)?\d[\d.,]*(?:\s?(?:milyon|milyar|trilyon|bin|tl|try|usd|eur|k|m|₺|\$|€)(?![\p{L}]))?)/giu,
+    (all, lead: string, amount: string) =>
+      /[a-zA-Z₺$€]/.test(amount) || (amount.replace(/\D/g, '').length >= 4 && !/^(?:19|20)\d{2}$/.test(amount))
+        ? `${lead}${tag('AMOUNT')}`
+        : all,
+  )
+  t = t.replace(
+    /((?:doğum\s*(?:tarihi|günü)|d\.?\s?tarihi|dob|birth\s*date|date of birth)\s*[:=]?\s*)(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)\s+\d{4})/giu,
+    `$1${tag('BIRTHDATE')}`,
+  )
+  t = t.replace(/((?:t\.?c\.?\s*(?:kimlik\s*)?(?:no|numaras[ıi])?|tckn|kimlik\s*(?:no|numaras[ıi]))\s*[:=]?\s*)\d{11}(?!\d)/giu, `$1${tag('TCKN')}`)
+  t = t.replace(/((?:kart\s*(?:no|numaras[ıi])|card\s*(?:no|number))\s*[:=]?\s*)(?:\d[ -]?){12,18}\d(?!\d)/giu, `$1${tag('CARD')}`)
   t = t.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, tag('EMAIL'))
   t = t.replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g, m =>
     m.replace(/\s/g, '').length >= 15 ? tag('IBAN') : m,
