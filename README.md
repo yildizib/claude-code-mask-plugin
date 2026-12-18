@@ -41,7 +41,7 @@ Run `/mask` to open the **Mask** panel. Type a rule and press Enter; each rule h
 | You type | Effect |
 |---|---|
 | `Proje Atlas` | replaced with `[MASKED:TERM]` |
-| `ibrahim yıldız -> MÜŞTERİ_1` | replaced with exactly `MÜŞTERİ_1` (key -> value) |
+| `ali veli -> MÜŞTERİ_1` | replaced with exactly `MÜŞTERİ_1` (key -> value) |
 | `/ABC-\d+/ -> [PROJE]` | regular expression: every match becomes `[PROJE]` |
 
 Matching ignores case, including Turkish `i`/`İ`/`ı`/`I`; longer rules win. Without the panel: `/mask add <rule>`, `/mask rm <no>`, `/mask list`.
@@ -59,13 +59,13 @@ Dismissing the dialog cancels. Each file is asked once per session. Files it can
 
 ## Names with a local Ollama model (optional, off by default)
 
-Rules cannot know that "ibni haldun" is a person. With a small **local** model in [Ollama](https://ollama.com), the mod also masks person names (`[MASKED:PERSON]`) in your prompts, shell output and scanned files. Nothing leaves your computer: the mod only talks to `127.0.0.1:11434`.
+Rules cannot know that "kemal aksoy" is a person. With a small **local** model in [Ollama](https://ollama.com), the mod also masks person names (`[MASKED:PERSON]`) in your prompts, shell output and scanned files. Nothing leaves your computer: the mod only talks to `127.0.0.1:11434`.
 
 Setup: have Ollama running with a model pulled (tested with `gemma4:e2b`), then set the plugin option **Local Ollama model** to its name, for example `gemma4:e2b`. Empty means off.
 
 - **Cloud models are refused.** A name ending in `:cloud` or `-cloud` would send your text to a remote service, so the mod ignores it and shows a toast.
 - **Teaching the model (its "skill").** The instructions it follows are the file [llm/skill.md](llm/skill.md): what to look for, what to ignore, and worked examples. Edit it, then `/reload-plugins`. It finds four types: `PERSON`, `CUSTOMER` (a firm that is *your* customer), `PROJECT` (a secret project or code name) and `ADDRESS`, masked as `[MASKED:PERSON]` etc. For quick company-specific hints without touching the file, use the plugin option **Extra rules for the model**, for example `Müşterilerimiz: Atlas Lojistik, Demir Çelik. Kod adları: Phoenix.`; it is appended to the instructions. If the file cannot be read, a short built-in text is used.
-- **Speed and accuracy** (9 sample sentences, `gemma4:e2b`, warm): about 70-250 ms per call. With the skill and extra rules it found `ibni haldun`, `ibrahim yildiz`, `fikri bey`, `Ayşe Hanım`, a listed customer, a listed code name and a street address, and ignored banks, dates and versions. It is still not perfect: it can miss a name in one phrasing and catch it in another, and it may name something that is not in the text (that is harmless, only text really present is replaced) or return a shortened form that does not match ("Kuzey" for "Proje Kuzey"). Treat it as an extra net on top of the rules, never a guarantee.
+- **Speed and accuracy** (9 sample sentences, `gemma4:e2b`, warm): about 70-250 ms per call. With the skill and extra rules it found `kemal aksoy`, `ali veli`, `selim bey`, `Ayşe Hanım`, a listed customer, a listed code name and a street address, and ignored banks, dates and versions. It is still not perfect: it can miss a name in one phrasing and catch it in another, and it may name something that is not in the text (that is harmless, only text really present is replaced) or return a shortened form that does not match ("Kuzey" for "Proje Kuzey"). Treat it as an extra net on top of the rules, never a guarantee.
 - **Size limits:** the first 9,000 characters of a prompt or shell output (3,000 per call) and the first 30,000 of a file go through the model; the rules always cover everything.
 - If Ollama does not answer, only the rules apply and one toast says so, so a name may pass in that case.
 

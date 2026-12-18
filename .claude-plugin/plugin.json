@@ -6,7 +6,7 @@
     "terms": {
       "type": "string",
       "title": "Custom terms",
-      "description": "Words to mask, separated by ; . Plain: 'Proje Atlas' becomes [MASKED:TERM]. With a replacement: 'ibrahim yıldız -> MÜŞTERİ_1' becomes MÜŞTERİ_1.",
+      "description": "Words to mask, separated by ; . Plain: 'Proje Atlas' becomes [MASKED:TERM]. With a replacement: 'ali veli -> MÜŞTERİ_1' becomes MÜŞTERİ_1.",
       "default": ""
     },
     "llmModel": {

@@ -13,10 +13,10 @@ test('a stored rule masks the prompt, a pattern rule too', async ($, on) => {
   on('prompt.submit', (_, e) => ({ text: e.text }))
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'mask', args: 'add ibrahim yıldız -> MÜŞTERİ_1' } as never)
+  await $.command.run({ command: 'mask', args: 'add ali veli -> MÜŞTERİ_1' } as never)
   await $.command.run({ command: 'mask', args: 'add /ABC-\\d+/ -> [PROJE]' } as never)
 
-  const out = await $.prompt.submit({ text: 'İbrahim Yıldız ABC-42 mail a@b.co' } as never)
+  const out = await $.prompt.submit({ text: 'Ali Veli ABC-42 mail a@b.co' } as never)
   expect(out.text).toBe('MÜŞTERİ_1 [PROJE] mail [MASKED:EMAIL]')
 })
 
@@ -80,11 +80,11 @@ test('with the local model on, people it finds are masked after the rules', { op
   on('command.register', () => ({ value: { command: 'mask' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.toast', () => ({ value: undefined }))
-  llmMock(on, ['ibni haldun'], '')
+  llmMock(on, ['kemal aksoy'], '')
   on('prompt.submit', (_, e) => ({ text: e.text }))
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const out = await $.prompt.submit({ text: 'Koç ibni haldun mail a@b.co' } as never)
+  const out = await $.prompt.submit({ text: 'Koç kemal aksoy mail a@b.co' } as never)
 
   // PER only by default: the ORG span stays, the person and the e-mail go
   expect(out.text).toBe('Koç [MASKED:PERSON] mail [MASKED:EMAIL]')

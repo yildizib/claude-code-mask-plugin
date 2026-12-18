@@ -19,7 +19,7 @@ export const parseTerms = (raw: unknown): Rule[] =>
     .map(x => parseEntry(x))
     .filter((r): r is Rule => typeof r !== 'string')
 
-// "ibrahim yıldız -> MÜŞTERİ_1", "Proje Atlas", "/ABC-\d+/ -> [PROJE]"
+// "ali veli -> MÜŞTERİ_1", "Proje Atlas", "/ABC-\d+/ -> [PROJE]"
 export const parseEntry = (raw: string): Rule | string => {
   const text = raw.trim()
   const i = text.indexOf('->')
@@ -427,7 +427,7 @@ export const register: Register = (on, options) => {
         <Input
           key={`add-${n}`}
           label="Yeni kural"
-          placeholder="ibrahim yıldız -> MÜŞTERİ_1"
+          placeholder="ali veli -> MÜŞTERİ_1"
           submitLabel="ekle"
           autoFocus
           onSubmit={async value => {
