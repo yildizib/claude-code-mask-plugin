@@ -200,31 +200,101 @@ const countTags = (masked: string): string => {
 }
 
 // '' = temiz ya da taranamadı; aksi halde kısa özet (değerler asla yazılmaz)
-export type Ner = { on: boolean; labels: ReadonlySet<string> }
-const NER_MAX = 60000
+// --- Yerel LLM (isteğe bağlı): Ollama, yalnızca 127.0.0.1 ---
+export type Ner = { on: boolean; model: string }
 
-// Rules first, then (if on) the local NER over the first NER_MAX characters.
+const LLM_URL = 'http://127.0.0.1:11434/api/chat'
+const LLM_CHUNK = 3000
+const LLM_SYSTEM =
+  'Sen bir gizlilik filtresisin. Verilen metindeki kişi adlarını (ad, soyad, unvanlı isimler) bul. ' +
+  'Yalnızca metinde AYNEN geçen ifadeleri döndür. Genel kelimeleri, şehir adlarını, şirket ve kurum adlarını, ' +
+  'sayıları, tarihleri ve [MASKED:...] etiketlerini döndürme. Emin değilsen döndürme.'
+const LLM_FORMAT = {
+  type: 'object',
+  properties: { people: { type: 'array', items: { type: 'string' } } },
+  required: ['people'],
+}
+
+// A cloud model would send the text off this machine: refuse those names.
+export const isLocalModel = (model: string): boolean => model !== '' && !/(:|-)cloud$/i.test(model)
+
+// undefined: Ollama did not answer (not running, model missing, timeout)
+export const llmPeople = async ($: EngineInterface, model: string, text: string, seconds: number): Promise<string[] | undefined> => {
+  try {
+    const body = JSON.stringify({
+      model,
+      stream: false,
+      think: false,
+      format: LLM_FORMAT,
+      options: { temperature: 0, num_predict: 300 },
+      messages: [{ role: 'system', content: LLM_SYSTEM }, { role: 'user', content: text }],
+    })
+    const r = await $.process.run(
+      ['curl', '-s', '--max-time', String(seconds), '-H', 'Content-Type: application/json', '--data-binary', '@-', LLM_URL],
+      { stdin: body, timeoutMs: seconds * 1000 + 3000 },
+    )
+    if (r.exitCode !== 0) return undefined
+    const reply = JSON.parse(r.stdout) as { message?: { content?: string } }
+    const people = (JSON.parse(reply.message?.content ?? '') as { people?: unknown }).people
+    return Array.isArray(people) ? people.filter((x): x is string => typeof x === 'string' && x.trim().length >= 3) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export const applyPeople = (text: string, people: readonly string[]): string => {
+  let out = text
+  for (const name of [...new Set(people.map(x => x.trim()))].sort((x, y) => y.length - x.length)) {
+    out = out.replace(new RegExp(esc(name), 'giu'), '[MASKED:PERSON]')
+  }
+  return out
+}
+
+const chunksOf = (text: string): string[] => {
+  const parts: string[] = []
+  let pos = 0
+  while (pos < text.length) {
+    let end = Math.min(text.length, pos + LLM_CHUNK)
+    if (end < text.length) {
+      const cut = text.lastIndexOf(' ', end)
+      if (cut > pos) end = cut
+    }
+    parts.push(text.slice(pos, end))
+    pos = end
+  }
+  return parts
+}
+
+// The names the model finds in `text` (first `maxChars` characters), masked; undefined when it did not answer.
+const withPeople = async ($: EngineInterface, text: string, model: string, maxChars: number): Promise<string | undefined> => {
+  const people: string[] = []
+  for (const part of chunksOf(text.slice(0, maxChars))) {
+    const found = await llmPeople($, model, part, 25)
+    if (found === undefined) return undefined
+    people.push(...found)
+  }
+  return applyPeople(text, people)
+}
+
+// Rules first, then (if on) the local model over the first `maxChars` characters.
 export const maskAll = async (
   $: EngineInterface,
   input: string,
   rules: readonly Rule[],
   ner: Ner,
+  maxChars = 9000,
 ): Promise<{ text: string; isNerSkipped: boolean }> => {
   const text = maskText(input, rules)
   if (!ner.on || text.trim().length < 4) return { text, isNerSkipped: false }
-  if (text.length > NER_MAX) return { text, isNerSkipped: true }
-  const spans = await nerSpans($, text, text.length > 5000 ? 20 : 5)
-  if (spans === undefined) return { text, isNerSkipped: true }
-  return { text: applyNer(text, spans, ner.labels), isNerSkipped: false }
+  const named = await withPeople($, text, ner.model, maxChars)
+  return named === undefined ? { text, isNerSkipped: true } : { text: named, isNerSkipped: text.length > maxChars }
 }
 
-// The file's text with the rules and (if on) NER applied: NER sees the first NER_MAX characters.
+// The file's text with the rules and (if on) the local model applied to its first 30,000 characters.
 export const maskFile = async ($: EngineInterface, text: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
   const byRules = maskText(text, rules)
   if (!ner.on) return byRules
-  const head = byRules.slice(0, NER_MAX)
-  const spans = await nerSpans($, head, 30)
-  return spans === undefined ? byRules : applyNer(head, spans, ner.labels) + byRules.slice(NER_MAX)
+  return (await withPeople($, byRules, ner.model, 30000)) ?? byRules
 }
 
 // '' = clean or unreadable; else a short summary (types and counts, never values)
@@ -278,71 +348,14 @@ export const askFile = async ($: EngineInterface, name: string, summary: string,
 export const maskedNotice = (path: string, text: string): string =>
   `mask: ${path} hassas veri içeriyor; kullanıcı maskeli gönderimi seçti. Dosyanın maskelenmiş içeriği:\n${text}`
 
-// --- Yerel NER (isteğe bağlı): ner/server.py, 127.0.0.1 üzerinde ---
-const NER_PORT = 47615
-const NER_URL = `http://127.0.0.1:${NER_PORT}/`
-const NER_MIN = 0.6
-const NER_TAG: Record<string, string> = { PER: 'PERSON', ORG: 'ORG', LOC: 'LOCATION' }
-
-export type Span = { s: number; e: number; l: string; p: number }
-
-export const nerUp = async ($: EngineInterface): Promise<boolean> => {
-  try {
-    const r = await $.process.run(['curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '2', `${NER_URL}health`], { timeoutMs: 5000 })
-    return r.stdout.trim() === '200'
-  } catch {
-    return false
-  }
-}
-
-export const nerStart = async ($: EngineInterface, python: string): Promise<void> => {
-  try {
-    if (await nerUp($)) return
-    // detached: every stream is redirected, so the call returns at once
-    await $.process.run(
-      ['sh', '-c', 'nohup "$0" "$1" "$2" >/dev/null 2>&1 &', python, `${$.plugin.root}/ner/server.py`, String(NER_PORT)],
-      { timeoutMs: 10000 },
-    )
-  } catch {
-    // NER stays off; the rules still apply
-  }
-}
-
-// undefined: the server did not answer (not ready, not installed)
-export const nerSpans = async ($: EngineInterface, text: string, seconds = 5): Promise<Span[] | undefined> => {
-  try {
-    const r = await $.process.run(['curl', '-s', '--max-time', String(seconds), '--data-binary', '@-', NER_URL], { stdin: text, timeoutMs: seconds * 1000 + 3000 })
-    if (r.exitCode !== 0 || !r.stdout.startsWith('[')) return undefined
-    return JSON.parse(r.stdout) as Span[]
-  } catch {
-    return undefined
-  }
-}
-
-export const applyNer = (text: string, spans: readonly Span[], labels: ReadonlySet<string>): string => {
-  let out = text
-  const keep = spans.filter(x => labels.has(x.l) && x.p >= NER_MIN).sort((a, b) => b.s - a.s)
-  let limit = Infinity
-  for (const x of keep) {
-    if (x.e > limit) continue // overlaps one already replaced
-    out = `${out.slice(0, x.s)}[MASKED:${NER_TAG[x.l] ?? x.l}]${out.slice(x.e)}`
-    limit = x.s
-  }
-  return out
-}
-
 export const register: Register = (on, options) => {
   const fromConfig = parseTerms(options.terms)
   const approved = new Set<string>() // bu oturumda onaylanan dosyalar
   const maskedFiles = new Map<string, string>() // maskeli gönderilmesi seçilen dosyalar
-  const nerPython = typeof options.nerPython === 'string' ? options.nerPython.trim() : ''
-  const nerLabels = new Set(
-    (typeof options.nerLabels === 'string' ? options.nerLabels : 'PER')
-      .split(/[,\s]+/)
-      .map(x => x.toUpperCase())
-      .filter(Boolean),
-  )
-  const ner: Ner = { on: nerPython !== '', labels: nerLabels }
+  const model = typeof options.llmModel === 'string' ? options.llmModel.trim() : ''
+  // a ":cloud" model would leave this machine: it is never used
+  const isLlmOn = isLocalModel(model)
+  const ner: Ner = { on: isLlmOn, model }
   let isNerWarned = false
 
   on('session.start', async ($, e, next) => {
@@ -352,7 +365,7 @@ export const register: Register = (on, options) => {
     })
     await update($, rulesAtom, () => [])
     await save($, await stored($))
-    if (nerPython !== '') void nerStart($, nerPython)
+    if (model !== '' && !isLlmOn) $.ui.toast('mask: bulut modeli kullanılmaz, yalnızca yerel Ollama modeli seçin')
     return next(e)
   })
 
@@ -443,7 +456,7 @@ export const register: Register = (on, options) => {
     const text = masked.text
     if (masked.isNerSkipped && !isNerWarned) {
       isNerWarned = true
-      $.ui.toast('mask: NER hazır değil, yalnızca kurallar uygulandı')
+      $.ui.toast('mask: Ollama yanıt vermedi, isimler için yalnızca kurallar uygulandı')
     }
     if (text !== e.text) $.ui.toast('mask: hassas veri maskelendi')
     return next(blocks.length === 0 ? { ...e, text } : { ...e, text, context: [...(e.context ?? []), ...blocks] })
@@ -493,7 +506,7 @@ export const register: Register = (on, options) => {
     ])
     if ((out?.isNerSkipped || err?.isNerSkipped) && !isNerWarned) {
       isNerWarned = true
-      $.ui.toast('mask: NER hazır değil, yalnızca kurallar uygulandı')
+      $.ui.toast('mask: Ollama yanıt vermedi, isimler için yalnızca kurallar uygulandı')
     }
     return {
       ...ran,

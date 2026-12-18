@@ -74,19 +74,13 @@ test('a file with sensitive data asks first; "Vazgeç" drops the prompt', async 
   expect('drop' in out).toBe(true)
 })
 
-test('with NER on, people the local server finds are masked after the rules', { options: { nerPython: '/x/python', nerLabels: 'PER' } }, async ($, on) => {
+test('with the local model on, people it finds are masked after the rules', { options: { llmModel: 'gemma4:e2b' } }, async ($, on) => {
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: { isSet: true, version: 1 } }))
   on('command.register', () => ({ value: { command: 'mask' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('process.run', (_, e) => {
-    const argv = (e as { argv: string[] }).argv
-    const out = argv[0] === 'curl' && argv.includes('@-')
-      ? JSON.stringify([{ s: 4, e: 15, l: 'PER', p: 0.9 }, { s: 0, e: 4, l: 'ORG', p: 0.99 }])
-      : '200'
-    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
   on('ui.toast', () => ({ value: undefined }))
+  llmMock(on, ['ibni haldun'], '')
   on('prompt.submit', (_, e) => ({ text: e.text }))
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -96,22 +90,24 @@ test('with NER on, people the local server finds are masked after the rules', { 
   expect(out.text).toBe('Koç [MASKED:PERSON] mail [MASKED:EMAIL]')
 })
 
-const nerMock = (on: any, text: string) => {
+// curl to Ollama answers with `people`; any other process (the file extractor) answers `text`.
+const llmMock = (on: any, people: string[], text: string) => {
   on('process.run', (_: unknown, e: unknown) => {
     const argv = (e as { argv: string[] }).argv
-    const isNer = argv[0] === 'curl' && argv.includes('@-')
-    const out = isNer ? JSON.stringify([{ s: 0, e: 12, l: 'PER', p: 0.95 }]) : argv[0] === 'curl' ? '200' : text
+    const out = argv[0] === 'curl'
+      ? JSON.stringify({ message: { content: JSON.stringify({ people }) } })
+      : text
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
 }
 
-test('with NER on, shell output is masked for people too', { options: { nerPython: '/x/python' } }, async ($, on) => {
+test('with the local model on, shell output is masked for people too', { options: { llmModel: 'gemma4:e2b' } }, async ($, on) => {
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: { isSet: true, version: 1 } }))
   on('command.register', () => ({ value: { command: 'mask' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.toast', () => ({ value: undefined }))
-  nerMock(on, '')
+  llmMock(on, ['Ahmet Yılmaz'], '')
   on('tool.call', () => ({ result: { stdout: 'Ahmet Yılmaz geldi', stderr: '' } }))
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -120,13 +116,13 @@ test('with NER on, shell output is masked for people too', { options: { nerPytho
   expect((out as { result: { stdout: string } }).result.stdout).toBe('[MASKED:PERSON] geldi')
 })
 
-test('with NER on, a file with only a name in it still asks first', { options: { nerPython: '/x/python' } }, async ($, on) => {
+test('with the local model on, a file with only a name in it still asks first', { options: { llmModel: 'gemma4:e2b' } }, async ($, on) => {
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: { isSet: true, version: 1 } }))
   on('command.register', () => ({ value: { command: 'mask' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.toast', () => ({ value: undefined }))
-  nerMock(on, 'Ahmet Yılmaz geldi')
+  llmMock(on, ['Ahmet Yılmaz'], 'Ahmet Yılmaz geldi')
   let asked = ''
   on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
     asked = JSON.stringify(e)
