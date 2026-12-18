@@ -140,3 +140,28 @@ test('with NER on, a file with only a name in it still asks first', { options: {
   expect(asked).toContain('1 PERSON')
   expect('drop' in out).toBe(true)
 })
+
+test('choosing "Maskeli gönder" hands the model the masked text, never the original', async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'ali@firma.com 2 milyon tl', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    const q = (e as { questions: { question: string }[] }).questions[0]?.question ?? ''
+    return { result: { questions: (e as { questions: unknown[] }).questions, answers: { [q]: 'Maskeli gönder' } } as never }
+  })
+  let seen = ''
+  on('prompt.submit', (_, e) => {
+    seen = JSON.stringify(e)
+    return { text: e.text }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'bak @/tmp/liste.csv' } as never)
+
+  expect(seen).toContain('[MASKED:EMAIL]')
+  expect(seen).toContain('[MASKED:AMOUNT]')
+  expect(seen).not.toContain('ali@firma.com')
+})

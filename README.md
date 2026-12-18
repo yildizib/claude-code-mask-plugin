@@ -29,6 +29,7 @@ It rewrites what you type and what shell commands print, and it blocks access to
 | `WEBHOOK` | Slack webhook URLs; more keys: Stripe `sk_live_`, npm, SendGrid, GitLab, Hugging Face, Google OAuth, Twilio (under `API_KEY`) |
 | `VKN` / `PASSPORT` / `PLATE` / `CVV` | the value after `vergi no`, `pasaport no`, `plaka`, `cvv` / `güvenlik kodu` |
 | `AMOUNT` | money after `maaş`, `ücret`, `gelir`, `bakiye`, `ciro`, `kazanç`, `prim`, `borç`, `limit`, `satış rakamı/tutarı`, `salary`, `balance`, `revenue`: `5 milyon`, `85.000 TL`, `₺42.500,50`. Needs a unit or 4+ digits; years like `2026` are kept |
+| `AMOUNT` (currency) | a number with a currency unit, no keyword needed: `2 milyon tl`, `500 ₺`, `$1.200`, `5 bin dolar`, `12 euro`; plain counts (`3 bin kişi`) are kept |
 | `BIRTHDATE` | the date after `doğum tarihi`, `doğum günü`, `dob`: `14.03.1988`, `1990-05-02`, `5 Mart 1985` |
 | `TCKN` / `CARD` (keyword) | the number after `TC kimlik no`, `tckn`, `kart no`, even if the checksum fails |
 | `TERM` | your own rules (see below) |
@@ -49,22 +50,12 @@ The plugin config menu also has a **Custom terms** field (`a -> B; c`) with the 
 
 ## Files (Word, Excel, PowerPoint, CSV, TXT)
 
-When a prompt carries a `.docx`, `.xlsx`, `.xlsm`, `.pptx`, `.csv` or `.txt` file (an attachment, an `@path` in the text, or a `Read` of that path), the mod reads its text with the system `python3`, runs the same rules over it and, if anything sensitive is found, asks **before** sending: it names the file and counts the findings by type (never the values) and offers *Gönder* / *Vazgeç*. A file's contents cannot be masked, so *Gönder* sends it as is. Dismissing the dialog cancels. Each file is asked once per session. Files it cannot read (no `python3`, PDFs, images) are passed through unchecked.
+When a prompt carries a `.docx`, `.xlsx`, `.xlsm`, `.pptx`, `.csv` or `.txt` file, the mod reads its text with the system `python3` and runs the same rules (and NER, if on) over it. If anything sensitive is found it asks **before** sending, naming the file and counting findings by type (never the values):
 
-## Names with a local NER model (optional, off by default)
+- **A path** (`@/path/rapor.xlsx` in the text, or a `Read` of that path): *Maskeli gönder* (the model gets only the masked text of the file; a later `Read` of it is answered with the masked text too), *Olduğu gibi gönder*, or *Vazgeç*.
+- **An attachment** (dropped into the chat): its bytes cannot be rewritten, so the choice is *Gönder* as is or *Vazgeç*. To send it masked, reference the file by path instead.
 
-Rules cannot know that "ibni haldun" is a person. With a small Turkish NER model (`savasy/bert-base-turkish-ner-cased`) running on your machine, the mod also masks people (`[MASKED:PERSON]`), and optionally organisations (`ORG`) and places (`LOCATION`) in your prompts. Nothing leaves your computer.
-
-Setup:
-
-```bash
-uv venv --python 3.11 .venv
-uv pip install --python .venv/bin/python -r ner/requirements.txt
-```
-
-Then set the plugin option **NER Python** to the absolute path of `.venv/bin/python` (and **NER labels**, default `PER`; use `PER,ORG,LOC` for all three). At session start the mod launches `ner/server.py` on `127.0.0.1:47615`; it loads the model once (the first run downloads ~440 MB) and exits after 30 idle minutes.
-
-If the server is not ready the mod only applies the rules and shows one toast, so a prompt typed in the first seconds of a session may reach the model without names masked. Measured on 8 sample sentences: 6-46 ms per call once warm; it also marks organisations such as "yıldız holding", which is why only people are masked by default. NER also runs over Bash output (stdout and stderr) and over the text of scanned Word/Excel/CSV files, so a file holding only a person's name now triggers the send warning too. Text longer than 60,000 characters gets the rules only in a prompt or Bash output (the first 60,000 characters of a file get NER); each Bash call adds a few tens of milliseconds.
+Dismissing the dialog cancels. Each file is asked once per session. Files it cannot read (no `python3`, PDFs, images) pass unchecked.
 
 ## Limitations
 

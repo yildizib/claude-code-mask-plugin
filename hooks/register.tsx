@@ -113,6 +113,11 @@ export const maskText = (input: string, rules: readonly Rule[] = []): string => 
     /((?:[₺$€]\s?)?\d[\d.,]*\s?(?:milyon|milyar|trilyon|bin|tl|try|usd|eur|₺|\$|€)(?![\p{L}])(?:\s?(?:tl|try|₺|lira))?)(?=\s+(?:borc|borç|alacak|alacağ|bakiye|maaş|maas|ücret|ucret|ciro|kazanç|gelir)\p{L}*)/giu,
     tag('AMOUNT'),
   )
+  // Para birimi yeterli: "2 milyon tl", "500 ₺", "$1.200", "5 bin dolar"
+  t = t.replace(
+    /(?<![\p{L}\d])(?:[₺$€]\s?\d[\d.,]*(?:\s?(?:milyon|milyar|trilyon|bin))?|\d[\d.,]*\s?(?:(?:milyon|milyar|trilyon|bin)\s?)?(?:tl|try|lira|₺|usd|eur|euro|dolar|dollars?|avro|gbp|sterlin|\$|€))(?![\p{L}\d])/giu,
+    tag('AMOUNT'),
+  )
   t = t.replace(
     /((?:doğum\s*(?:tarihi|günü)|d\.?\s?tarihi|dob|birth\s*date|date of birth)\s*[:=]?\s*)(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)\s+\d{4})/giu,
     `$1${tag('BIRTHDATE')}`,
@@ -213,27 +218,25 @@ export const maskAll = async (
   return { text: applyNer(text, spans, ner.labels), isNerSkipped: false }
 }
 
-// '' = clean or unreadable; else a short summary (types and counts, never values)
-export const scanText = async (
-  $: EngineInterface,
-  text: string,
-  rules: readonly Rule[],
-  ner: Ner,
-): Promise<string> => {
+// The file's text with the rules and (if on) NER applied: NER sees the first NER_MAX characters.
+export const maskFile = async ($: EngineInterface, text: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
   const byRules = maskText(text, rules)
-  let out = byRules
-  if (ner.on) {
-    const head = byRules.slice(0, NER_MAX)
-    const spans = await nerSpans($, head, 30)
-    if (spans !== undefined) out = applyNer(head, spans, ner.labels) + byRules.slice(NER_MAX)
-  }
+  if (!ner.on) return byRules
+  const head = byRules.slice(0, NER_MAX)
+  const spans = await nerSpans($, head, 30)
+  return spans === undefined ? byRules : applyNer(head, spans, ner.labels) + byRules.slice(NER_MAX)
+}
+
+// '' = clean or unreadable; else a short summary (types and counts, never values)
+export const scanText = async ($: EngineInterface, text: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
+  const out = await maskFile($, text, rules, ner)
   return out === text ? '' : countTags(out)
 }
 
-export const scanPath = async ($: EngineInterface, path: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
+export const readPath = async ($: EngineInterface, path: string): Promise<string> => {
   try {
     const r = await $.process.run(['python3', '-c', EXTRACT, 'path', path], { timeoutMs: 20000 })
-    return r.exitCode === 0 ? await scanText($, r.stdout, rules, ner) : ''
+    return r.exitCode === 0 ? r.stdout : ''
   } catch {
     return ''
   }
@@ -257,17 +260,23 @@ export const scanAttachment = async ($: EngineInterface, id: string, rules: read
   }
 }
 
-export const confirmSend = async ($: EngineInterface, name: string, summary: string): Promise<boolean> => {
+export type FileChoice = 'mask' | 'send' | 'cancel'
+
+// canMask: the text is ours to mask (a path); an attachment's bytes cannot be rewritten.
+export const askFile = async ($: EngineInterface, name: string, summary: string, canMask: boolean): Promise<FileChoice> => {
   try {
-    const answer = await $.ui.ask(
-      `"${name}" içinde hassas veri bulundu: ${summary}. Dosya içeriği maskelenemez, modele olduğu gibi gider. Yine de göndereyim mi?`,
-      ['Gönder', 'Vazgeç'],
-    )
-    return answer === 'Gönder'
+    const answer = canMask
+      ? await $.ui.ask(`"${name}" içinde hassas veri bulundu: ${summary}. Maskeleyerek mi, olduğu gibi mi göndereyim?`, ['Maskeli gönder', 'Olduğu gibi gönder', 'Vazgeç'])
+      : await $.ui.ask(`"${name}" içinde hassas veri bulundu: ${summary}. Dosya içeriği maskelenemez, modele olduğu gibi gider. Yine de göndereyim mi?`, ['Gönder', 'Vazgeç'])
+    if (answer === 'Maskeli gönder') return 'mask'
+    return answer === 'Gönder' || answer === 'Olduğu gibi gönder' ? 'send' : 'cancel'
   } catch {
-    return false
+    return 'cancel'
   }
 }
+
+export const maskedNotice = (path: string, text: string): string =>
+  `mask: ${path} hassas veri içeriyor; kullanıcı maskeli gönderimi seçti. Dosyanın maskelenmiş içeriği:\n${text}`
 
 // --- Yerel NER (isteğe bağlı): ner/server.py, 127.0.0.1 üzerinde ---
 const NER_PORT = 47615
@@ -325,6 +334,7 @@ export const applyNer = (text: string, spans: readonly Span[], labels: ReadonlyS
 export const register: Register = (on, options) => {
   const fromConfig = parseTerms(options.terms)
   const approved = new Set<string>() // bu oturumda onaylanan dosyalar
+  const maskedFiles = new Map<string, string>() // maskeli gönderilmesi seçilen dosyalar
   const nerPython = typeof options.nerPython === 'string' ? options.nerPython.trim() : ''
   const nerLabels = new Set(
     (typeof options.nerLabels === 'string' ? options.nerLabels : 'PER')
@@ -408,16 +418,25 @@ export const register: Register = (on, options) => {
       if (approved.has(key)) continue
       const found = await scanAttachment($, a.id, rules, ner)
       if (found === '') continue
-      if (!(await confirmSend($, a.filename ?? 'ek', found))) return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
+      if ((await askFile($, a.filename ?? 'ek', found, false)) !== 'send') return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
       approved.add(key)
     }
+    const blocks: string[] = []
     for (const m of [...e.text.matchAll(PATHS)].slice(0, 5)) {
       const path = m[1] ?? ''
-      if (approved.has(path)) continue
-      const found = await scanPath($, path, rules, ner)
-      if (found === '') continue
-      if (!(await confirmSend($, path, found))) return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
-      approved.add(path)
+      if (approved.has(path) || maskedFiles.has(path)) continue
+      const raw = await readPath($, path)
+      if (raw === '') continue
+      const clean = await maskFile($, raw, rules, ner)
+      if (clean === raw) continue
+      const choice = await askFile($, path, countTags(clean), true)
+      if (choice === 'cancel') return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
+      if (choice === 'send') {
+        approved.add(path)
+        continue
+      }
+      maskedFiles.set(path, clean.slice(0, 60000))
+      blocks.push(`[mask] ${path} dosyasının maskelenmiş içeriği:\n${maskedFiles.get(path)}`)
     }
 
     const masked = await maskAll($, e.text, rules, ner)
@@ -427,7 +446,7 @@ export const register: Register = (on, options) => {
       $.ui.toast('mask: NER hazır değil, yalnızca kurallar uygulandı')
     }
     if (text !== e.text) $.ui.toast('mask: hassas veri maskelendi')
-    return next({ ...e, text })
+    return next(blocks.length === 0 ? { ...e, text } : { ...e, text, context: [...(e.context ?? []), ...blocks] })
   })
 
   // 2) Gizli dosyaları okuma/yazma ve Bash ile erişimi engelle
@@ -437,11 +456,22 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
     const blocked = guard(e.file_path)
     if (blocked !== undefined) return blocked
+    const known = maskedFiles.get(e.file_path)
+    if (known !== undefined) return { deny: maskedNotice(e.file_path, known) }
     if (SCANNABLE.test(e.file_path) && !approved.has(e.file_path)) {
-      const found = await scanPath($, e.file_path, await all($, fromConfig), ner)
-      if (found !== '') {
-        if (!(await confirmSend($, e.file_path, found))) return { deny: 'mask: dosya hassas veri içeriyor, okuma iptal edildi.' }
-        approved.add(e.file_path)
+      const raw = await readPath($, e.file_path)
+      if (raw !== '') {
+        const clean = await maskFile($, raw, await all($, fromConfig), ner)
+        if (clean !== raw) {
+          const choice = await askFile($, e.file_path, countTags(clean), true)
+          if (choice === 'cancel') return { deny: 'mask: dosya hassas veri içeriyor, okuma iptal edildi.' }
+          if (choice === 'mask') {
+            const text = clean.slice(0, 60000)
+            maskedFiles.set(e.file_path, text)
+            return { deny: maskedNotice(e.file_path, text) }
+          }
+          approved.add(e.file_path)
+        }
       }
     }
     return next(e)
