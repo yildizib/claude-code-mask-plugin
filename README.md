@@ -26,9 +26,17 @@ It rewrites what you type and what shell commands print, and it blocks access to
 | `CARD` | 13-19 digit card numbers that pass the Luhn check |
 | `TERM` | your own words (see below) |
 
-### Custom dictionary
+### Custom terms (key -> value)
 
-Add customer names or internal code names to `DICTIONARY` at the top of `hooks/register.tsx` (case-insensitive).
+The plugin has one setting, **Custom terms** (`terms`), shown in the plugin config menu at install time and editable later (a change reloads the mod). Separate entries with `;`:
+
+```
+ibrahim yıldız -> MÜŞTERİ_1; Proje Atlas
+```
+
+- `Proje Atlas` alone is replaced with `[MASKED:TERM]`.
+- `ibrahim yıldız -> MÜŞTERİ_1` is replaced with exactly `MÜŞTERİ_1`, so the model can still tell customers apart.
+- Matching ignores case, including Turkish `i`/`İ`/`ı`/`I`. Longer entries win over shorter ones.
 
 ## Limitations
 

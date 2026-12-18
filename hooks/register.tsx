@@ -1,7 +1,21 @@
 import type { Register } from 'claude-code'
 
-// Kendi sözlüğünüz: müşteri adı, kod adı vb. (büyük/küçük harf duyarsız)
-const DICTIONARY: string[] = []
+export type Term = { from: string; to: string }
+
+// "a -> B; c" => [{from:'a',to:'B'},{from:'c',to:'[MASKED:TERM]'}]
+export const parseTerms = (raw: unknown): Term[] =>
+  (typeof raw === 'string' ? raw : '')
+    .split(/[;\n]/)
+    .map(x => x.trim())
+    .filter(Boolean)
+    .map(x => {
+      const i = x.indexOf('->')
+      const from = (i < 0 ? x : x.slice(0, i)).trim()
+      const to = i < 0 ? '' : x.slice(i + 2).trim()
+      return { from, to: to || '[MASKED:TERM]' }
+    })
+    .filter(t => t.from)
+    .sort((a, b) => b.from.length - a.from.length)
 
 const SECRET_FILE = /(^|\/)(\.env(\.[\w.-]+)?|id_(rsa|ed25519|ecdsa)|[^/]*\.pem|[^/]*\.p12|credentials\.json|\.npmrc|\.netrc)$/
 
@@ -28,9 +42,10 @@ const isTckn = (s: string): boolean => {
   return g(9) === c10 && g(10) === c11
 }
 
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const esc = (s: string) =>
+  s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[iİıI]/g, '[iİıI]')
 
-export const maskText = (input: string): string => {
+export const maskText = (input: string, terms: readonly Term[] = []): string => {
   let t = input
   const tag = (k: string) => `[MASKED:${k}]`
 
@@ -57,17 +72,19 @@ export const maskText = (input: string): string => {
   t = t.replace(/(?<![\w])(?:\+90|0090|0)?[ -]?\(?5\d{2}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}(?!\d)/g, tag('PHONE'))
   t = t.replace(/(?<![\w])\+\d{1,3}[ -]?\(?\d{2,4}\)?(?:[ -]?\d{2,4}){2,4}(?!\d)/g, tag('PHONE'))
 
-  for (const word of DICTIONARY) {
-    if (word) t = t.replace(new RegExp(esc(word), 'gi'), tag('TERM'))
+  for (const term of terms) {
+    t = t.replace(new RegExp(esc(term.from), 'giu'), () => term.to)
   }
   return t
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  const terms = parseTerms(options.terms)
+
   // 1) Modele giden prompt
   on('prompt.submit', ($, e, next) => {
     if (e.command) return next(e)
-    const text = maskText(e.text)
+    const text = maskText(e.text, terms)
     if (text !== e.text) $.ui.toast('mask: hassas veri maskelendi')
     return next({ ...e, text })
   })
@@ -91,8 +108,8 @@ export const register: Register = on => {
       ...ran,
       result: {
         ...r,
-        stdout: typeof r.stdout === 'string' ? maskText(r.stdout) : r.stdout,
-        stderr: typeof r.stderr === 'string' ? maskText(r.stderr) : r.stderr,
+        stdout: typeof r.stdout === 'string' ? maskText(r.stdout, terms) : r.stdout,
+        stderr: typeof r.stderr === 'string' ? maskText(r.stderr, terms) : r.stderr,
       },
     } as typeof ran
   })
