@@ -27,11 +27,23 @@ a:hover{text-decoration-thickness:.16em}
 .wrap{max-width:1120px;margin:0 auto;padding:0 clamp(20px,4vw,40px)}
 
 /* top bar */
-.bar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0;border-bottom:1px solid var(--rule)}
+.bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px 24px;padding:22px 0;border-bottom:1px solid var(--rule)}
+.bar .menu{flex:1;justify-content:center}
 .brand{font:700 1.15rem var(--serif);letter-spacing:-.01em;text-decoration:none;display:flex;align-items:center;gap:10px}
 .brand i{display:inline-block;width:26px;height:18px;background:var(--ink);position:relative}
 .brand i::after{content:"";position:absolute;left:5px;right:9px;top:6px;height:6px;background:var(--mark)}
-.nav{display:flex;align-items:center;gap:22px;font-size:.95rem}
+.menu{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;font-size:.95rem}
+.menu a{text-decoration:none;padding:4px 0;border-bottom:2px solid transparent}
+.menu a:hover{border-bottom-color:var(--ink)}
+html{scroll-behavior:smooth;scroll-padding-top:12px}
+.sp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.sp a.card{display:block;text-decoration:none;border:2px solid var(--ink);background:var(--panel);padding:20px 22px;box-shadow:6px 6px 0 var(--ink)}
+.sp a.card:hover{background:#fff;box-shadow:3px 3px 0 var(--ink);transform:translate(3px,3px)}
+.sp h3{font:750 1.3rem/1.2 var(--serif);margin:0 0 4px}
+.sp .host{font:500 .85rem var(--mono);color:var(--graphite);margin:0 0 12px}
+.sp p{margin:0 0 10px;color:var(--graphite)}
+.sp ul{margin:0;padding-left:1.1em;color:var(--graphite);font-size:.95rem}
+.sp .go{display:inline-block;margin-top:14px;font-weight:650;color:var(--ink);border-bottom:2px solid var(--mark)}
 .lang{display:inline-flex;border:1.5px solid var(--ink);border-radius:999px;overflow:hidden}
 .lang button{font:600 .85rem var(--sans);border:0;background:transparent;color:var(--ink);padding:6px 14px;cursor:pointer}
 .lang button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
@@ -89,6 +101,8 @@ footer{border-top:2px solid var(--ink);padding:28px 0 48px;display:flex;flex-wra
 footer a{color:var(--ink)}
 
 @media (max-width:860px){
+  .sp{grid-template-columns:1fr}
+  .bar .menu{order:3;flex-basis:100%;justify-content:flex-start}
   .hero{grid-template-columns:1fr}
   section.row{grid-template-columns:1fr;gap:16px}
   dl.list div{grid-template-columns:1fr}
@@ -96,6 +110,8 @@ footer a{color:var(--ink)}
   .cmd button{padding:0 14px}
 }
 @media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .sp a.card{transition:none}
   .stamp .out mark{animation:none}
 }
 </style>
@@ -105,13 +121,17 @@ footer a{color:var(--ink)}
 
 <header class="bar">
   <a class="brand" href="#top"><i aria-hidden="true"></i>mask</a>
-  <nav class="nav" aria-label="Site">
+  <nav class="menu" aria-label="Site">
+    <a href="#what"><span lang="en">What it is</span><span lang="tr">Nedir</span></a>
+    <a href="#why"><span lang="en">Why</span><span lang="tr">Neden</span></a>
+    <a href="#install"><span lang="en">How to use</span><span lang="tr">Kullanım</span></a>
+    <a href="#sponsors"><span lang="en">Sponsors</span><span lang="tr">Sponsorlar</span></a>
     <a href="https://github.com/yildizib/claude-code-mask-plugin">GitHub</a>
-    <span class="lang" role="group" aria-label="Language / Dil">
-      <button type="button" data-set="tr" aria-pressed="false">TR</button>
-      <button type="button" data-set="en" aria-pressed="true">EN</button>
-    </span>
   </nav>
+  <span class="lang" role="group" aria-label="Language / Dil">
+    <button type="button" data-set="tr" aria-pressed="false">TR</button>
+    <button type="button" data-set="en" aria-pressed="true">EN</button>
+  </span>
 </header>
 
 <main id="top">
@@ -262,6 +282,33 @@ cd claude-code-mask-plugin
     <li>Resimler yalnızca yerel model açıkken kontrol edilir. Sadece metnin resmi olan taranmış PDF kontrol edilmeden geçer.</li>
     <li>Yerel model yanıt vermezse yalnızca kurallar uygulanır.</li>
   </ul>
+</section>
+<section class="row" id="sponsors">
+  <h2><span lang="en">Sponsors</span><span lang="tr">Sponsorlar</span></h2>
+  <div>
+    <p class="prose" lang="en" style="margin:0 0 20px;max-width:38em">mask is free and open source. These two sponsors support the project.</p>
+    <p class="prose" lang="tr" style="margin:0 0 20px;max-width:38em">mask ücretsiz ve açık kaynaklıdır. Projeye bu iki sponsor destek veriyor.</p>
+    <div class="sp">
+      <a class="card" href="https://www.ehost.com.tr/" rel="noopener sponsored">
+        <h3>eHost</h3>
+        <p class="host">ehost.com.tr</p>
+        <p lang="en">Turkey-based hosting and server provider (Cloud Telecom Group).</p>
+        <p lang="tr">Türkiye merkezli hosting ve sunucu sağlayıcısı (Cloud Telecom Group).</p>
+        <ul lang="en"><li>Web hosting, VDS and dedicated servers</li><li>GPU and AI servers</li><li>Business e-mail, domains and SSL</li></ul>
+        <ul lang="tr"><li>Web hosting, VDS ve fiziksel sunucu</li><li>GPU ve yapay zeka sunucuları</li><li>Kurumsal e-posta, domain ve SSL</li></ul>
+        <span class="go"><span lang="en">Visit ehost.com.tr</span><span lang="tr">ehost.com.tr'yi ziyaret et</span></span>
+      </a>
+      <a class="card" href="https://www.yapayzekaakademi.com.tr/" rel="noopener sponsored">
+        <h3>Yapay Zeka Akademi</h3>
+        <p class="host">yapayzekaakademi.com.tr</p>
+        <p lang="en">Consulting, software, projects and training in artificial intelligence.</p>
+        <p lang="tr">Yapay zeka alanında danışmanlık, yazılım, proje ve eğitim.</p>
+        <ul lang="en"><li>AI and data strategy consulting</li><li>Text and image analysis, predictive analytics</li><li>Python, data science, machine learning and deep learning courses</li></ul>
+        <ul lang="tr"><li>Yapay zeka ve veri stratejisi danışmanlığı</li><li>Metin ve görüntü analizi, tahmine dayalı analitik</li><li>Python, veri bilimi, makine öğrenmesi ve derin öğrenme eğitimleri</li></ul>
+        <span class="go"><span lang="en">Visit yapayzekaakademi.com.tr</span><span lang="tr">yapayzekaakademi.com.tr'yi ziyaret et</span></span>
+      </a>
+    </div>
+  </div>
 </section>
 </main>
 
