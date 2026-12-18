@@ -95,3 +95,48 @@ test('with NER on, people the local server finds are masked after the rules', { 
   // PER only by default: the ORG span stays, the person and the e-mail go
   expect(out.text).toBe('Koç [MASKED:PERSON] mail [MASKED:EMAIL]')
 })
+
+const nerMock = (on: any, text: string) => {
+  on('process.run', (_: unknown, e: unknown) => {
+    const argv = (e as { argv: string[] }).argv
+    const isNer = argv[0] === 'curl' && argv.includes('@-')
+    const out = isNer ? JSON.stringify([{ s: 0, e: 12, l: 'PER', p: 0.95 }]) : argv[0] === 'curl' ? '200' : text
+    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+}
+
+test('with NER on, shell output is masked for people too', { options: { nerPython: '/x/python' } }, async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', () => ({ value: undefined }))
+  nerMock(on, '')
+  on('tool.call', () => ({ result: { stdout: 'Ahmet Yılmaz geldi', stderr: '' } }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.tool.call({ tool: 'Bash', command: 'echo hi' })
+
+  expect((out as { result: { stdout: string } }).result.stdout).toBe('[MASKED:PERSON] geldi')
+})
+
+test('with NER on, a file with only a name in it still asks first', { options: { nerPython: '/x/python' } }, async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', () => ({ value: undefined }))
+  nerMock(on, 'Ahmet Yılmaz geldi')
+  let asked = ''
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    asked = JSON.stringify(e)
+    return { deny: 'dismissed' }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'bak @/tmp/liste.csv' } as never)
+
+  expect(asked).toContain('1 PERSON')
+  expect('drop' in out).toBe(true)
+})

@@ -64,7 +64,7 @@ uv pip install --python .venv/bin/python -r ner/requirements.txt
 
 Then set the plugin option **NER Python** to the absolute path of `.venv/bin/python` (and **NER labels**, default `PER`; use `PER,ORG,LOC` for all three). At session start the mod launches `ner/server.py` on `127.0.0.1:47615`; it loads the model once (the first run downloads ~440 MB) and exits after 30 idle minutes.
 
-If the server is not ready the mod only applies the rules and shows one toast, so a prompt typed in the first seconds of a session may reach the model without names masked. Measured on 8 sample sentences: 6-46 ms per call once warm; it also marks organisations such as "yıldız holding", which is why only people are masked by default. Only prompts are checked, not shell output or files.
+If the server is not ready the mod only applies the rules and shows one toast, so a prompt typed in the first seconds of a session may reach the model without names masked. Measured on 8 sample sentences: 6-46 ms per call once warm; it also marks organisations such as "yıldız holding", which is why only people are masked by default. NER also runs over Bash output (stdout and stderr) and over the text of scanned Word/Excel/CSV files, so a file holding only a person's name now triggers the send warning too. Text longer than 60,000 characters gets the rules only in a prompt or Bash output (the first 60,000 characters of a file get NER); each Bash call adds a few tens of milliseconds.
 
 ## Limitations
 

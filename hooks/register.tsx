@@ -195,21 +195,51 @@ const countTags = (masked: string): string => {
 }
 
 // '' = temiz ya da taranamadı; aksi halde kısa özet (değerler asla yazılmaz)
-export const scanText = (text: string, rules: readonly Rule[]): string => {
-  const masked = maskText(text, rules)
-  return masked === text ? '' : countTags(masked)
+export type Ner = { on: boolean; labels: ReadonlySet<string> }
+const NER_MAX = 60000
+
+// Rules first, then (if on) the local NER over the first NER_MAX characters.
+export const maskAll = async (
+  $: EngineInterface,
+  input: string,
+  rules: readonly Rule[],
+  ner: Ner,
+): Promise<{ text: string; isNerSkipped: boolean }> => {
+  const text = maskText(input, rules)
+  if (!ner.on || text.trim().length < 4) return { text, isNerSkipped: false }
+  if (text.length > NER_MAX) return { text, isNerSkipped: true }
+  const spans = await nerSpans($, text, text.length > 5000 ? 20 : 5)
+  if (spans === undefined) return { text, isNerSkipped: true }
+  return { text: applyNer(text, spans, ner.labels), isNerSkipped: false }
 }
 
-export const scanPath = async ($: EngineInterface, path: string, rules: readonly Rule[]): Promise<string> => {
+// '' = clean or unreadable; else a short summary (types and counts, never values)
+export const scanText = async (
+  $: EngineInterface,
+  text: string,
+  rules: readonly Rule[],
+  ner: Ner,
+): Promise<string> => {
+  const byRules = maskText(text, rules)
+  let out = byRules
+  if (ner.on) {
+    const head = byRules.slice(0, NER_MAX)
+    const spans = await nerSpans($, head, 30)
+    if (spans !== undefined) out = applyNer(head, spans, ner.labels) + byRules.slice(NER_MAX)
+  }
+  return out === text ? '' : countTags(out)
+}
+
+export const scanPath = async ($: EngineInterface, path: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
   try {
     const r = await $.process.run(['python3', '-c', EXTRACT, 'path', path], { timeoutMs: 20000 })
-    return r.exitCode === 0 ? scanText(r.stdout, rules) : ''
+    return r.exitCode === 0 ? await scanText($, r.stdout, rules, ner) : ''
   } catch {
     return ''
   }
 }
 
-export const scanAttachment = async ($: EngineInterface, id: string, rules: readonly Rule[]): Promise<string> => {
+export const scanAttachment = async ($: EngineInterface, id: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
   try {
     let b64 = ''
     let at: number | undefined
@@ -221,7 +251,7 @@ export const scanAttachment = async ($: EngineInterface, id: string, rules: read
       if (at === undefined) break
     }
     const r = await $.process.run(['python3', '-c', EXTRACT, 'stdin'], { stdin: b64, timeoutMs: 20000 })
-    return r.exitCode === 0 ? scanText(r.stdout, rules) : ''
+    return r.exitCode === 0 ? await scanText($, r.stdout, rules, ner) : ''
   } catch {
     return ''
   }
@@ -270,9 +300,9 @@ export const nerStart = async ($: EngineInterface, python: string): Promise<void
 }
 
 // undefined: the server did not answer (not ready, not installed)
-export const nerSpans = async ($: EngineInterface, text: string): Promise<Span[] | undefined> => {
+export const nerSpans = async ($: EngineInterface, text: string, seconds = 5): Promise<Span[] | undefined> => {
   try {
-    const r = await $.process.run(['curl', '-s', '--max-time', '5', '--data-binary', '@-', NER_URL], { stdin: text, timeoutMs: 8000 })
+    const r = await $.process.run(['curl', '-s', '--max-time', String(seconds), '--data-binary', '@-', NER_URL], { stdin: text, timeoutMs: seconds * 1000 + 3000 })
     if (r.exitCode !== 0 || !r.stdout.startsWith('[')) return undefined
     return JSON.parse(r.stdout) as Span[]
   } catch {
@@ -302,6 +332,7 @@ export const register: Register = (on, options) => {
       .map(x => x.toUpperCase())
       .filter(Boolean),
   )
+  const ner: Ner = { on: nerPython !== '', labels: nerLabels }
   let isNerWarned = false
 
   on('session.start', async ($, e, next) => {
@@ -375,7 +406,7 @@ export const register: Register = (on, options) => {
       if (a.type !== 'document' || a.id === undefined || !SCANNABLE.test(a.filename ?? '')) continue
       const key = `att:${a.filename}`
       if (approved.has(key)) continue
-      const found = await scanAttachment($, a.id, rules)
+      const found = await scanAttachment($, a.id, rules, ner)
       if (found === '') continue
       if (!(await confirmSend($, a.filename ?? 'ek', found))) return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
       approved.add(key)
@@ -383,21 +414,17 @@ export const register: Register = (on, options) => {
     for (const m of [...e.text.matchAll(PATHS)].slice(0, 5)) {
       const path = m[1] ?? ''
       if (approved.has(path)) continue
-      const found = await scanPath($, path, rules)
+      const found = await scanPath($, path, rules, ner)
       if (found === '') continue
       if (!(await confirmSend($, path, found))) return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
       approved.add(path)
     }
 
-    let text = maskText(e.text, rules)
-    if (nerPython !== '') {
-      const spans = await nerSpans($, text)
-      if (spans !== undefined) {
-        text = applyNer(text, spans, nerLabels)
-      } else if (!isNerWarned) {
-        isNerWarned = true
-        $.ui.toast('mask: NER hazır değil, yalnızca kurallar uygulandı')
-      }
+    const masked = await maskAll($, e.text, rules, ner)
+    const text = masked.text
+    if (masked.isNerSkipped && !isNerWarned) {
+      isNerWarned = true
+      $.ui.toast('mask: NER hazır değil, yalnızca kurallar uygulandı')
     }
     if (text !== e.text) $.ui.toast('mask: hassas veri maskelendi')
     return next({ ...e, text })
@@ -411,7 +438,7 @@ export const register: Register = (on, options) => {
     const blocked = guard(e.file_path)
     if (blocked !== undefined) return blocked
     if (SCANNABLE.test(e.file_path) && !approved.has(e.file_path)) {
-      const found = await scanPath($, e.file_path, await all($, fromConfig))
+      const found = await scanPath($, e.file_path, await all($, fromConfig), ner)
       if (found !== '') {
         if (!(await confirmSend($, e.file_path, found))) return { deny: 'mask: dosya hassas veri içeriyor, okuma iptal edildi.' }
         approved.add(e.file_path)
@@ -430,12 +457,20 @@ export const register: Register = (on, options) => {
     const ran = await next(e)
     if (ran.deny !== undefined || ran.isError === true) return ran
     const r = ran.result as { stdout?: string; stderr?: string }
+    const [out, err] = await Promise.all([
+      typeof r.stdout === 'string' ? maskAll($, r.stdout, rules, ner) : undefined,
+      typeof r.stderr === 'string' ? maskAll($, r.stderr, rules, ner) : undefined,
+    ])
+    if ((out?.isNerSkipped || err?.isNerSkipped) && !isNerWarned) {
+      isNerWarned = true
+      $.ui.toast('mask: NER hazır değil, yalnızca kurallar uygulandı')
+    }
     return {
       ...ran,
       result: {
         ...r,
-        stdout: typeof r.stdout === 'string' ? maskText(r.stdout, rules) : r.stdout,
-        stderr: typeof r.stderr === 'string' ? maskText(r.stderr, rules) : r.stderr,
+        stdout: out?.text ?? r.stdout,
+        stderr: err?.text ?? r.stderr,
       },
     } as typeof ran
   })
