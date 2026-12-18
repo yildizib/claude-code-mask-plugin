@@ -1,0 +1,7 @@
+{
+  "name": "mask-marketplace",
+  "owner": { "name": "mask" },
+  "plugins": [
+    { "name": "mask", "source": "./", "description": "Masks secrets and personal data in prompts and shell output before the model sees them." }
+  ]
+}
