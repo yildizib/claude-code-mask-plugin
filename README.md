@@ -38,7 +38,7 @@ Add customer names or internal code names to `DICTIONARY` at the top of `hooks/r
 
 ## Requirements
 
-- Claude Code with mod (hooks module) support. Developed and validated on **Claude Code 2.1.352**. The one-step `/plugin install` line below needs **2.1.275 or later**; the earliest version with mod support itself has not been checked.
+- Claude Code with mod (hooks module) support. Developed on **Claude Code 2.1.352** and confirmed working on **2.1.345** (loaded with `--plugin-dir`). The one-step `/plugin install` line below needs **2.1.275 or later**; the earliest version with mod support itself has not been checked, so older builds may not work.
 - Mods must be allowed in your session (Claude Code asks "Turn on the mods..." the first time one loads).
 
 ## Install
