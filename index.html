@@ -151,10 +151,10 @@ footer a{color:var(--ink)}
     <div class="demo stamp" id="demo">
       <div class="pane">
         <h2 id="in-h"><span lang="en">You type (edit it)</span><span lang="tr">Siz yazarsınız (değiştirebilirsiniz)</span></h2>
-        <textarea id="src" aria-labelledby="in-h" spellcheck="false" rows="6">selam Selim Bey, müşterimiz Ali Veli size 2 milyon tl borcu varmış.
-Fatura için ali@firma.com ya da 0532 123 45 67.
+        <textarea data-tr="selam Selim Bey, müşterimiz Ali Veli size 2 milyon tl borcu varmış.&#10;Fatura için ali@firma.com ya da 0532 123 45 67.&#10;IBAN TR33 0006 1005 1978 6457 8413 26&#10;şifre: kedi2026" data-en="hi Sam, our customer Alex Morgan owes you $2,500.&#10;For the invoice write to alex@example.com or call +90 532 123 45 67.&#10;IBAN TR33 0006 1005 1978 6457 8413 26&#10;password: kitten2026" id="src" aria-labelledby="in-h" spellcheck="false" rows="6">hi Sam, our customer Alex Morgan owes you $2,500.
+For the invoice write to alex@example.com or call +90 532 123 45 67.
 IBAN TR33 0006 1005 1978 6457 8413 26
-şifre: kedi2026</textarea>
+password: kitten2026</textarea>
       </div>
       <div class="pane">
         <h2 id="out-h"><span lang="en">Claude receives</span><span lang="tr">Claude'a ulaşan</span></h2>
@@ -217,7 +217,7 @@ IBAN TR33 0006 1005 1978 6457 8413 26
     <div lang="tr"><dt>Kişisel veri</dt><dd>E-posta, telefon, TC kimlik no (sağlaması kontrol edilir), IBAN, kart no (Luhn kontrolü), doğum tarihi, anahtar kelimesi olan pasaport ve plaka.</dd></div>
     <div lang="en"><dt>Money</dt><dd>Amounts with a currency (<code>2 milyon tl</code>, <code>$1.200</code>) and figures after salary, balance, revenue or debt.</dd></div>
     <div lang="tr"><dt>Para</dt><dd>Para birimli tutarlar (<code>2 milyon tl</code>, <code>$1.200</code>) ve maaş, bakiye, ciro, borç gibi kelimelerden sonra gelen rakamlar.</dd></div>
-    <div lang="en"><dt>People and customers</dt><dd>With a small local model: person names, your customers, secret project names and street addresses. Add your own with <code>ad soyad -&gt; MÜŞTERİ_1</code> or a regular expression.</dd></div>
+    <div lang="en"><dt>People and customers</dt><dd>With a small local model: person names, your customers, secret project names and street addresses. Add your own with <code>jane doe -&gt; CLIENT_1</code> or a regular expression.</dd></div>
     <div lang="tr"><dt>Kişi ve müşteri</dt><dd>Küçük bir yerel modelle: kişi adları, müşterileriniz, gizli proje adları ve açık adresler. Kendi kuralınızı <code>ad soyad -&gt; MÜŞTERİ_1</code> ya da düzenli ifadeyle ekleyin.</dd></div>
   </dl>
 </section>
@@ -256,9 +256,9 @@ IBAN TR33 0006 1005 1978 6457 8413 26
     <div class="cmd"><pre id="c1">/plugin install mask --marketplace yildizib/claude-code-mask-plugin</pre><button type="button" data-copy="c1"><span lang="en">Copy</span><span lang="tr">Kopyala</span></button></div>
     <p lang="en"><strong>2. Work as usual.</strong> There is nothing to click. Every message and every command output is checked. Run <code>/reload-plugins</code> once and send a message with a fake e-mail to see it work.</p>
     <p lang="tr"><strong>2. Her zamanki gibi çalışın.</strong> Tıklanacak bir şey yok. Her mesaj ve her komut çıktısı kontrol edilir. Bir kez <code>/reload-plugins</code> yazıp uydurma bir e-posta içeren mesaj göndererek deneyin.</p>
-    <p lang="en"><strong>3. Add your own rules.</strong> <code>/mask</code> opens a panel: type <code>ibni haldun -&gt; MÜŞTERİ_1</code> to replace a customer name with a label of your choice, or a regular expression such as <code>/ABC-\d+/ -&gt; [PROJE]</code>.</p>
+    <p lang="en"><strong>3. Add your own rules.</strong> <code>/mask</code> opens a panel: type <code>jane doe -&gt; CLIENT_1</code> to replace a customer name with a label of your choice, or a regular expression such as <code>/ABC-\d+/ -&gt; [PROJECT]</code>.</p>
     <p lang="tr"><strong>3. Kendi kurallarınızı ekleyin.</strong> <code>/mask</code> bir panel açar: bir müşteri adını seçtiğiniz etiketle değiştirmek için <code>ibni haldun -&gt; MÜŞTERİ_1</code> yazın ya da <code>/ABC-\d+/ -&gt; [PROJE]</code> gibi düzenli ifade kullanın.</p>
-    <p lang="en"><strong>4. Files.</strong> Mention a file by path (<code>@rapor.xlsx</code>). If it holds sensitive data, mask asks whether to send it masked, as is, or not at all.</p>
+    <p lang="en"><strong>4. Files.</strong> Mention a file by path (<code>@report.xlsx</code>). If it holds sensitive data, mask asks whether to send it masked, as is, or not at all.</p>
     <p lang="tr"><strong>4. Dosyalar.</strong> Dosyayı yolla belirtin (<code>@rapor.xlsx</code>). İçinde hassas veri varsa mask; maskeli mi, olduğu gibi mi, hiç göndermeyelim mi diye sorar.</p>
     <p lang="en"><strong>5. Optional: names and pictures.</strong> Set up the local model. The script asks before every download:</p>
     <p lang="tr"><strong>5. İsteğe bağlı: isimler ve resimler.</strong> Yerel modeli kurun. Betik her indirmeden önce sorar:</p>
@@ -326,6 +326,7 @@ cd claude-code-mask-plugin
   function setLang(l,push){
     html.lang=l;
     btns.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.set===l))});
+    if(window.__swap)window.__swap(l);
     if(push)history.replaceState(null,'','#'+l);
   }
   var h=location.hash.replace('#','');
@@ -371,6 +372,11 @@ cd claude-code-mask-plugin
   }
   var src=document.getElementById('src'),out=document.getElementById('out'),demo=document.getElementById('demo');
   function update(){out.innerHTML=render(src.value)}
+  window.__swap=function(l){
+    var other=l==='tr'?'en':'tr';
+    if(src.value===src.dataset[other]){src.value=src.dataset[l];update()}
+  };
+  window.__swap(html.lang);
   src.addEventListener('input',function(){demo.classList.remove('stamp');update()});
   update();
 })();
