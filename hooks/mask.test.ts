@@ -258,3 +258,39 @@ test('without the local model a picture cannot be read, so it passes unchecked',
 
   expect(asked).toBe('')
 })
+
+test('invoice blocks, labelled names, addresses and ids are masked', async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const text = [
+    'FATURA SAH?B?',
+    '?brahim YILDIZ',
+    'didim',
+    'aydin, Aydin 09275',
+    'VERG? B?LG?LER?',
+    'Ad Soyad: Ali Veli size borç',
+    'Adres: Atatürk Mah. 12. Sok. No 4 Kadıköy',
+    'Nuh Kuyusu Cad. No: 219/4',
+    'Abone no: 12345678',
+    'kullanıcı adı: staj01',
+    'Müşteri tarafında görüşme yapıldı.',
+  ].join('\n')
+  const out = await $.prompt.submit({ text } as never)
+  expect(out.text).toBe(
+    [
+      'FATURA SAH?B?',
+      '[MASKED:CONTACT]',
+      'VERG? B?LG?LER?',
+      'Ad Soyad: [MASKED:PERSON] size borç',
+      'Adres: [MASKED:ADDRESS]',
+      '[MASKED:ADDRESS]',
+      'Abone no: [MASKED:ID]',
+      'kullanıcı adı: [MASKED:USER]',
+      'Müşteri tarafında görüşme yapıldı.',
+    ].join('\n'),
+  )
+})

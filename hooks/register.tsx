@@ -77,6 +77,83 @@ const isTckn = (s: string): boolean => {
 const esc = (s: string) =>
   s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[iİıI]/g, '[iİıI]')
 
+// Turkish letters may arrive broken from PDFs (İ, ı, Ş ... become "?"), so keyword letters accept "?" too.
+const TWMAP: Record<string, string> = {
+  i: '[iİıI?]', ı: '[iİıI?]', s: '[sşSŞ?]', ş: '[sşSŞ?]', g: '[gğGĞ?]', ğ: '[gğGĞ?]',
+  c: '[cçCÇ?]', ç: '[cçCÇ?]', o: '[oöOÖ?]', ö: '[oöOÖ?]', u: '[uüUÜ?]', ü: '[uüUÜ?]',
+}
+const tw = (w: string) =>
+  w.replace(/[a-zçğıöşü]/gi, c => TWMAP[c.toLowerCase()] ?? c).replace(/ /g, '\\s+')
+const alt = (words: string[]) => words.map(tw).join('|')
+
+const BLOCK_HEAD = new RegExp(
+  `^[ \\t]*(?:${alt(['fatura sahibi', 'fatura adresi', 'teslimat adresi', 'alici', 'gonderici', 'musteri bilgileri', 'bill to', 'ship to', 'sold to', 'billing address', 'shipping address', 'customer'])})[ \\t]*:?[ \\t]*$`,
+  'iu',
+)
+const BLOCK_STOP = new RegExp(
+  `^\\s*(?:${alt(['vergi', 'tax', 'aciklama', 'description', 'defter', 'toplam', 'tarih', 'fatura no', 'odeme', 'urun', 'miktar', 'total', 'item', 'qty'])})`,
+  'iu',
+)
+
+// "FATURA SAHİBİ" gibi bir başlıktan sonra gelen ad ve adres satırlarını tek etiketle değiştirir.
+const maskBlocks = (text: string): string => {
+  const lines = text.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i] ?? '')
+    if (!BLOCK_HEAD.test(lines[i] ?? '')) continue
+    let j = i + 1
+    while (j < lines.length && j - i <= 5) {
+      const l = (lines[j] ?? '').trim()
+      if (l === '' || l.length > 80 || BLOCK_STOP.test(l) || l.includes('[MASKED:')) break
+      j++
+    }
+    if (j > i + 1) {
+      out.push('[MASKED:CONTACT]')
+      i = j - 1
+    }
+  }
+  return out.join('\n')
+}
+
+const NAME_LABEL = new RegExp(
+  `((?:^|[\\s,;(|])(?:${alt(['ad soyad', 'adi soyadi', 'musteri', 'musteri adi', 'alici', 'gonderen', 'hesap sahibi', 'kart sahibi', 'fatura sahibi', 'teslim alan', 'customer name', 'customer', 'full name', 'recipient', 'account holder', 'card holder'])})[ \\t]*[:=][ \\t]*)([^\\n]{1,60})`,
+  'gimu',
+)
+const NAME_WORDS = /^[\p{Lu}?][\p{L}'.-]*(?:[ \t]+[\p{Lu}?][\p{L}'.-]*){0,2}/u
+const ADDR_LABEL = new RegExp(`((?:^|[\\s,;(|])(?:${alt(['adres', 'address', 'teslimat adresi', 'fatura adresi', 'ev adresi', 'is adresi'])})\\p{L}*[ \\t]*[:=][ \\t]*)([^\\n]{3,140})`, 'gimu')
+const STREET = new RegExp(
+  `[\\p{Lu}\\d][\\p{L}\\d.'-]*(?:[ \\t]+[\\p{L}\\d.'-]+){0,3}[ \\t]+(?:[Mm]ah(?:alle(?:si)?)?|MAH|[Cc]ad(?:de(?:si)?)?|CAD|[Ss]ok(?:ak|a[gğ][ıi?])?|SOK|SOKAK|[Bb]ulvar[ıi?]|BULVAR|[Bb]lv)\\.?(?![\\p{L}])[^\\n]*`,
+  'gu',
+)
+const ID_LABEL = new RegExp(
+  `((?:${alt(['musteri', 'abone', 'hesap', 'sozlesme', 'police', 'sicil', 'sgk', 'ehliyet', 'mersis', 'tesisat', 'hasta', 'protokol'])})[ \\t]*(?:${alt(['no', 'numarasi'])})\\.?[ \\t]*[:=]?[ \\t]*)([A-Z0-9][A-Z0-9-]{4,})`,
+  'giu',
+)
+const USER_LABEL = new RegExp(`((?:${alt(['kullanici adi', 'username', 'user name'])})[ \\t]*[:=][ \\t]*["']?)[^\\s"',;]{2,}`, 'giu')
+
+// Etiketli ad/adres, hesap numaraları, MAC, cüzdan, koordinat gibi ek veri türleri.
+const maskMore = (input: string): string => {
+  const tag = (k: string) => `[MASKED:${k}]`
+  let t = maskBlocks(input)
+  t = t.replace(NAME_LABEL, (all, lead: string, value: string) => {
+    const m = NAME_WORDS.exec(value)
+    return m === null ? all : `${lead}${tag('PERSON')}${value.slice(m[0].length)}`
+  })
+  t = t.replace(ADDR_LABEL, (_all, lead: string) => `${lead}${tag('ADDRESS')}`)
+  t = t.replace(STREET, tag('ADDRESS'))
+  t = t.replace(/((?:posta\s*kodu|zip(?:\s*code)?|postal\s*code)\s*[:=]?\s*)\d{5}(?!\d)/giu, `$1${tag('ADDRESS')}`)
+  t = t.replace(ID_LABEL, (all, lead: string, value: string) => (/\d/.test(value) ? `${lead}${tag('ID')}` : all))
+  t = t.replace(USER_LABEL, `$1${tag('USER')}`)
+  t = t.replace(/\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g, tag('MAC'))
+  t = t.replace(/\b0x[a-fA-F0-9]{40}\b|\bbc1[a-z0-9]{25,60}\b/g, tag('WALLET'))
+  t = t.replace(/(?<![\d.])-?\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}(?![\d.])/g, tag('LOCATION'))
+  t = t.replace(/\b((?:[Ss]wift|SWIFT|[Bb]ic|BIC)(?:\s*(?:kodu|code))?\s*[:=]?\s*)[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b/g, `$1${tag('BIC')}`)
+  t = t.replace(/([?&](?:token|access_token|api_?key|key|sig|signature|secret|password|pwd|auth)=)[^&\s"']{6,}/gi, `$1${tag('SECRET')}`)
+  t = t.replace(/((?:son\s*kullanma|skt|expiry|exp\s*date|expires?)\s*(?:tarihi)?\s*[:=]?\s*)(?:0[1-9]|1[0-2])\s*[/-]\s*(?:\d{2}|\d{4})(?!\d)/giu, `$1${tag('EXPIRY')}`)
+  return t
+}
+
 export const maskText = (input: string, rules: readonly Rule[] = []): string => {
   let t = input
   const tag = (k: string) => `[MASKED:${k}]`
@@ -124,6 +201,7 @@ export const maskText = (input: string, rules: readonly Rule[] = []): string => 
   )
   t = t.replace(/((?:t\.?c\.?\s*(?:kimlik\s*)?(?:no|numaras[ıi])?|tckn|kimlik\s*(?:no|numaras[ıi]))\s*[:=]?\s*)\d{11}(?!\d)/giu, `$1${tag('TCKN')}`)
   t = t.replace(/((?:kart\s*(?:no|numaras[ıi])|card\s*(?:no|number))\s*[:=]?\s*)(?:\d[ -]?){12,18}\d(?!\d)/giu, `$1${tag('CARD')}`)
+  t = maskMore(t)
   t = t.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, tag('EMAIL'))
   t = t.replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g, m =>
     m.replace(/\s/g, '').length >= 15 ? tag('IBAN') : m,

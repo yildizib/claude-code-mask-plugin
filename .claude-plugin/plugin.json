@@ -1,6 +1,6 @@
 {
   "name": "mask",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Masks secrets and personal data in prompts and shell output before the model sees them; blocks reading .env-style files.",
   "userConfig": {
     "terms": {

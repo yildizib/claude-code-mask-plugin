@@ -69,6 +69,13 @@ Clear the **Local Ollama model** option to drop the name detection and keep the 
 | `AMOUNT` (currency) | a number with a currency unit, no keyword needed: `2 milyon tl`, `500 ₺`, `$1.200`, `5 bin dolar`, `12 euro`; plain counts (`3 bin kişi`) are kept |
 | `BIRTHDATE` | the date after `doğum tarihi`, `doğum günü`, `dob`: `14.03.1988`, `1990-05-02`, `5 Mart 1985` |
 | `TCKN` / `CARD` (keyword) | the number after `TC kimlik no`, `tckn`, `kart no`, even if the checksum fails |
+| `CONTACT` | the name and address lines under a heading such as `FATURA SAHİBİ`, `Alıcı`, `Bill to`, `Ship to` (up to 5 lines, until the next heading). Letters broken by a PDF (`İ`, `Ş` shown as `?`) still match |
+| `PERSON` (label) | the name after `Ad Soyad:`, `Müşteri:`, `Alıcı:`, `Hesap sahibi:`, `Customer:`, `Full name:` (needs a colon, so "müşteri ile görüştük" is kept) |
+| `ADDRESS` | the text after `Adres:` / `Address:`, a line holding `... Mah.`, `... Cad.`, `... Sok.`, `... Bulvarı` after a capitalised word, and a 5-digit `posta kodu` |
+| `ID` | the number after `müşteri no`, `abone no`, `hesap no`, `sözleşme no`, `poliçe no`, `sicil no`, `SGK no`, `ehliyet no`, `hasta no` and similar (it must contain a digit) |
+| `USER` | the value after `kullanıcı adı:` / `username:` |
+| `MAC` / `WALLET` / `LOCATION` / `BIC` / `EXPIRY` | MAC addresses, `0x...` / `bc1...` wallets, latitude-longitude pairs, the code after `SWIFT` / `BIC`, card expiry after `skt` / `son kullanma` |
+| `SECRET` (URL) | the value of `?token=`, `&key=`, `&signature=`, `&password=` and similar query parameters |
 | `TERM` | your own rules (see below) |
 
 ### Your own rules (panel and `/mask`)
