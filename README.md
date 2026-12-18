@@ -3,6 +3,43 @@
 A Claude Code **mod** that keeps sensitive data away from the model.
 It rewrites what you type and what shell commands print, and it blocks access to secret files.
 
+## Quick start
+
+1. **Install the mod** (Claude Code 2.1.275 or later):
+
+   ```
+   /plugin install mask --marketplace yildizib/claude-code-mask-plugin
+   ```
+
+   From here the rules already work: secrets, e-mail, phone, TCKN, IBAN, cards, amounts, birth dates and your own rules (`/mask`).
+
+2. **Optional: person names with a local model.** Clone the repository and run the setup script:
+
+   ```bash
+   git clone https://github.com/yildizib/claude-code-mask-plugin.git
+   cd claude-code-mask-plugin
+   ./install.sh
+   ```
+
+   The script, step by step (it asks before every download or settings change; `--yes` answers yes to all):
+   1. Looks for Ollama. If it is missing it installs it: `brew install ollama` on macOS (needs Homebrew), the official installer on Linux. Windows: use WSL or install from <https://ollama.com/download> and see "Manual setup" below.
+   2. Starts the Ollama server if it is not running.
+   3. Pulls the model `gemma4:e2b` (about 7.5 GB) if it is not there yet.
+   4. Loads the model once and checks that it answers.
+   5. Sets the plugin option `llmModel` in `~/.claude/settings.json` (backup: `settings.json.bak-mask`), so the mod uses it.
+
+   Options: `--model NAME` (another **local** model), `--no-settings` (skip step 5), `--yes`, `--help`. Cloud models (`...:cloud`) are refused.
+
+3. **Reload and try.** In Claude Code run `/reload-plugins`, then send `selam Ahmet Bey, 2 milyon tl borcunuz var`. Claude should receive `selam [MASKED:PERSON], [MASKED:AMOUNT] borcunuz var`.
+
+### Manual setup
+
+If you prefer to do it yourself: install Ollama from <https://ollama.com/download>, run `ollama pull gemma4:e2b`, then set the plugin option **Local Ollama model** to `gemma4:e2b` (plugin config menu, or `pluginConfigs.mask.options.llmModel` in `~/.claude/settings.json`) and run `/reload-plugins`.
+
+### Turning it off
+
+Clear the **Local Ollama model** option to drop the name detection and keep the rules, or `/plugin` to disable the mod. The script installs nothing else: Ollama and the model stay until you remove them (`ollama rm gemma4:e2b`).
+
 ## What it does
 
 | Where | Behaviour |
@@ -61,7 +98,7 @@ Dismissing the dialog cancels. Each file is asked once per session. Files it can
 
 Rules cannot know that "kemal aksoy" is a person. With a small **local** model in [Ollama](https://ollama.com), the mod also masks person names (`[MASKED:PERSON]`) in your prompts, shell output and scanned files. Nothing leaves your computer: the mod only talks to `127.0.0.1:11434`.
 
-Setup: have Ollama running with a model pulled (tested with `gemma4:e2b`), then set the plugin option **Local Ollama model** to its name, for example `gemma4:e2b`. Empty means off.
+Setup: run `./install.sh` (see Quick start), or do it by hand: have Ollama running with a model pulled (tested with `gemma4:e2b`) and set the plugin option **Local Ollama model** to its name. Empty means off.
 
 - **Cloud models are refused.** A name ending in `:cloud` or `-cloud` would send your text to a remote service, so the mod ignores it and shows a toast.
 - **Teaching the model (its "skill").** The instructions it follows are the file [llm/skill.md](llm/skill.md): what to look for, what to ignore, and worked examples. Edit it, then `/reload-plugins`. It finds four types: `PERSON`, `CUSTOMER` (a firm that is *your* customer), `PROJECT` (a secret project or code name) and `ADDRESS`, masked as `[MASKED:PERSON]` etc. For quick company-specific hints without touching the file, use the plugin option **Extra rules for the model**, for example `Müşterilerimiz: Atlas Lojistik, Demir Çelik. Kod adları: Phoenix.`; it is appended to the instructions. If the file cannot be read, a short built-in text is used.
