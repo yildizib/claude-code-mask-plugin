@@ -1,21 +1,53 @@
-import type { Register } from 'claude-code'
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
-export type Term = { from: string; to: string }
+import type { Rule } from '../types'
 
-// "a -> B; c" => [{from:'a',to:'B'},{from:'c',to:'[MASKED:TERM]'}]
-export const parseTerms = (raw: unknown): Term[] =>
+const PANE = 'mask'
+const STORE_KEY = 'rules'
+
+// Change the tag when Rule changes: it declines what an earlier version stored.
+const rulesAtom = atom({ plugin: 'mask', key: 'rules' } as const, [], { shape: 'rules-1' })
+const nonce = atom({ plugin: 'mask', key: 'nonce' } as const, 0)
+
+// "a -> B; c" => term rules (the userConfig field)
+export const parseTerms = (raw: unknown): Rule[] =>
   (typeof raw === 'string' ? raw : '')
     .split(/[;\n]/)
     .map(x => x.trim())
     .filter(Boolean)
-    .map(x => {
-      const i = x.indexOf('->')
-      const from = (i < 0 ? x : x.slice(0, i)).trim()
-      const to = i < 0 ? '' : x.slice(i + 2).trim()
-      return { from, to: to || '[MASKED:TERM]' }
-    })
-    .filter(t => t.from)
-    .sort((a, b) => b.from.length - a.from.length)
+    .map(x => parseEntry(x))
+    .filter((r): r is Rule => typeof r !== 'string')
+
+// "ibrahim yıldız -> MÜŞTERİ_1", "Proje Atlas", "/ABC-\d+/ -> [PROJE]"
+export const parseEntry = (raw: string): Rule | string => {
+  const text = raw.trim()
+  const i = text.indexOf('->')
+  const from = (i < 0 ? text : text.slice(0, i)).trim()
+  const to = (i < 0 ? '' : text.slice(i + 2).trim()) || '[MASKED:TERM]'
+  if (!from) return 'boş kural'
+  const m = /^\/(.+)\/([a-z]*)$/.exec(from)
+  if (m === null) return { kind: 'term', from, to }
+  try {
+    const re = new RegExp(m[1] ?? '', 'u')
+    if (re.test('')) return 'desen boş metinle eşleşiyor'
+  } catch (err) {
+    return `geçersiz desen: ${(err as Error).message}`
+  }
+  return { kind: 'pattern', from, to }
+}
+
+const compile = (r: Rule): RegExp | undefined => {
+  try {
+    if (r.kind === 'term') return new RegExp(esc(r.from), 'giu')
+    const m = /^\/(.+)\/([a-z]*)$/.exec(r.from)
+    if (m === null) return undefined
+    const flags = new Set(`${m[2] ?? ''}gu`.split(''))
+    return new RegExp(m[1] ?? '', [...flags].join(''))
+  } catch {
+    return undefined
+  }
+}
 
 const SECRET_FILE = /(^|\/)(\.env(\.[\w.-]+)?|id_(rsa|ed25519|ecdsa)|[^/]*\.pem|[^/]*\.p12|credentials\.json|\.npmrc|\.netrc)$/
 
@@ -45,7 +77,7 @@ const isTckn = (s: string): boolean => {
 const esc = (s: string) =>
   s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[iİıI]/g, '[iİıI]')
 
-export const maskText = (input: string, terms: readonly Term[] = []): string => {
+export const maskText = (input: string, rules: readonly Rule[] = []): string => {
   let t = input
   const tag = (k: string) => `[MASKED:${k}]`
 
@@ -72,19 +104,107 @@ export const maskText = (input: string, terms: readonly Term[] = []): string => 
   t = t.replace(/(?<![\w])(?:\+90|0090|0)?[ -]?\(?5\d{2}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}(?!\d)/g, tag('PHONE'))
   t = t.replace(/(?<![\w])\+\d{1,3}[ -]?\(?\d{2,4}\)?(?:[ -]?\d{2,4}){2,4}(?!\d)/g, tag('PHONE'))
 
-  for (const term of terms) {
-    t = t.replace(new RegExp(esc(term.from), 'giu'), () => term.to)
+  const ordered = [...rules].sort((x, y) => y.from.length - x.from.length)
+  for (const rule of ordered) {
+    const re = compile(rule)
+    if (re !== undefined) t = t.replace(re, () => rule.to)
   }
   return t
 }
 
+// Rules live in the cross-session store; the atom only redraws the pane.
+export const stored = async ($: EngineInterface): Promise<Rule[]> => {
+  const v = await $.store.get(STORE_KEY)
+  return Array.isArray(v) ? (v as Rule[]) : []
+}
+export const all = async ($: EngineInterface, extra: readonly Rule[]) => [...(await stored($)), ...extra]
+export const save = async ($: EngineInterface, next: Rule[]) => {
+  await $.store.set(STORE_KEY, next)
+  await update($, rulesAtom, () => next)
+}
+export const add = async ($: EngineInterface, entry: string): Promise<string> => {
+  const rule = parseEntry(entry)
+  if (typeof rule === 'string') return `mask: ${rule}`
+  const list = (await stored($)).filter(r => r.from.toLowerCase() !== rule.from.toLowerCase())
+  await save($, [...list, rule])
+  return `mask: eklendi → ${rule.from} → ${rule.to}`
+}
+export const remove = async ($: EngineInterface, index: number): Promise<string> => {
+  const list = await stored($)
+  if (!Number.isInteger(index) || index < 1 || index > list.length) return 'mask: böyle bir kural yok'
+  const [gone] = list.splice(index - 1, 1)
+  await save($, list)
+  return `mask: silindi → ${gone?.from ?? ''}`
+}
+
 export const register: Register = (on, options) => {
-  const terms = parseTerms(options.terms)
+  const fromConfig = parseTerms(options.terms)
+
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: 'mask',
+      description: 'Maskeleme kurallarını yönet: /mask, /mask add <kural>, /mask rm <no>',
+    })
+    await update($, rulesAtom, () => [])
+    await save($, await stored($))
+    return next(e)
+  })
+
+  on('command.run', { command: 'mask' }, async ($, e) => {
+    const args = e.args.trim()
+    if (args === '') {
+      await $.ui.open({ id: PANE, title: 'Mask', focus: true })
+      return { text: 'Mask paneli açıldı. Kural: `ad soyad -> ETİKET`, `Proje Atlas`, `/ABC-\\d+/ -> [PROJE]`.' }
+    }
+    if (args.startsWith('add ')) return { text: await add($, args.slice(4)) }
+    if (args.startsWith('rm ')) return { text: await remove($, Number(args.slice(3))) }
+    if (args === 'list') {
+      const list = await all($, fromConfig)
+      return { text: list.length === 0 ? 'mask: kural yok' : list.map((r, i) => `${i + 1}. ${r.from} → ${r.to}`).join('\n') }
+    }
+    return { text: 'Kullanım: /mask, /mask add <kural>, /mask rm <no>, /mask list' }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Text, Button, Input } = $.ui.resolve(e)
+    const list = await read($, rulesAtom)
+    const n = await read($, nonce)
+
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Text dimColor>Kural: ad soyad -&gt; ETİKET · Proje Atlas · /desen/ -&gt; ETİKET</Text>
+        <Input
+          key={`add-${n}`}
+          label="Yeni kural"
+          placeholder="ibrahim yıldız -> MÜŞTERİ_1"
+          submitLabel="ekle"
+          autoFocus
+          onSubmit={async value => {
+            const msg = await add($, value)
+            await update($, nonce, x => x + 1)
+            $.ui.toast(msg)
+          }}
+        />
+        <Box flexDirection="column">
+          {list.length === 0 && <Text dimColor>Henüz kural yok.</Text>}
+          {list.map((r, i) => (
+            <Box key={`row-${i}-${r.from}`} gap={1}>
+              <Text>{r.kind === 'pattern' ? 'desen' : 'kelime'}</Text>
+              <Text>{r.from} → {r.to}</Text>
+              <Button key={`rm-${i}-${r.from}`} onPress={async () => {
+                $.ui.toast(await remove($, i + 1))
+              }}>sil</Button>
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    )
+  })
 
   // 1) Modele giden prompt
-  on('prompt.submit', ($, e, next) => {
+  on('prompt.submit', async ($, e, next) => {
     if (e.command) return next(e)
-    const text = maskText(e.text, terms)
+    const text = maskText(e.text, await all($, fromConfig))
     if (text !== e.text) $.ui.toast('mask: hassas veri maskelendi')
     return next({ ...e, text })
   })
@@ -101,6 +221,7 @@ export const register: Register = (on, options) => {
     if (/(^|[\s/"'=])\.env(\.[\w.-]+)?(?=$|[\s"';|&)])|\bid_(rsa|ed25519)\b/.test(e.command)) {
       return { deny: 'mask: komut gizli bir dosyaya (.env / özel anahtar) dokunuyor.' }
     }
+    const rules = await all($, fromConfig)
     const ran = await next(e)
     if (ran.deny !== undefined || ran.isError === true) return ran
     const r = ran.result as { stdout?: string; stderr?: string }
@@ -108,8 +229,8 @@ export const register: Register = (on, options) => {
       ...ran,
       result: {
         ...r,
-        stdout: typeof r.stdout === 'string' ? maskText(r.stdout, terms) : r.stdout,
-        stderr: typeof r.stderr === 'string' ? maskText(r.stderr, terms) : r.stderr,
+        stdout: typeof r.stdout === 'string' ? maskText(r.stdout, rules) : r.stdout,
+        stderr: typeof r.stderr === 'string' ? maskText(r.stderr, rules) : r.stderr,
       },
     } as typeof ran
   })

@@ -1,0 +1,53 @@
+import { expect, test } from 'claude-code/testing'
+
+test('a stored rule masks the prompt, a pattern rule too', async ($, on) => {
+  const store = new Map<string, unknown>()
+  on('store.get', (_, e) => ({ value: store.get((e as { key: string }).key) }))
+  on('store.set', (_, e) => {
+    const { key, value } = e as { key: string; value: unknown }
+    store.set(key, value)
+    return { value: { isSet: true, version: 1 } }
+  })
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mask', args: 'add ibrahim yıldız -> MÜŞTERİ_1' } as never)
+  await $.command.run({ command: 'mask', args: 'add /ABC-\\d+/ -> [PROJE]' } as never)
+
+  const out = await $.prompt.submit({ text: 'İbrahim Yıldız ABC-42 mail a@b.co' } as never)
+  expect(out.text).toBe('MÜŞTERİ_1 [PROJE] mail [MASKED:EMAIL]')
+})
+
+test('the pane lists a rule and takes a new one, on every surface', async ($, on) => {
+  const store = new Map<string, unknown>()
+  on('store.get', (_, e) => ({ value: store.get((e as { key: string }).key) }))
+  on('store.set', (_, e) => {
+    const { key, value } = e as { key: string; value: unknown }
+    store.set(key, value)
+    return { value: { isSet: true, version: 1 } }
+  })
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({
+      plugin: 'mask',
+      surface,
+      component: 'Pane',
+      requestId: 'mask',
+      props: { title: 'Mask', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+    })
+    expect(await ui.find({ type: 'Text', text: /Henüz kural yok|→/ })).toBeDefined()
+    const field = await ui.find({ type: 'Input' })
+    expect(field).toBeDefined()
+    await ui.input({ plugin: 'mask', key: String(field?.key), text: `Proje Atlas ${surface}` })
+    expect(await ui.find({ type: 'Text', text: new RegExp(`Proje Atlas ${surface}`) })).toBeDefined()
+    await ui.unmount()
+  }
+})

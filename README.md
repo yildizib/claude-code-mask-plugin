@@ -26,17 +26,19 @@ It rewrites what you type and what shell commands print, and it blocks access to
 | `CARD` | 13-19 digit card numbers that pass the Luhn check |
 | `TERM` | your own words (see below) |
 
-### Custom terms (key -> value)
+### Your own rules (panel and `/mask`)
 
-The plugin has one setting, **Custom terms** (`terms`), shown in the plugin config menu at install time and editable later (a change reloads the mod). Separate entries with `;`:
+Run `/mask` to open the **Mask** panel. Type a rule and press Enter; each rule has a `sil` (delete) button. Rules are stored across sessions.
 
-```
-ibrahim yıldız -> MÜŞTERİ_1; Proje Atlas
-```
+| You type | Effect |
+|---|---|
+| `Proje Atlas` | replaced with `[MASKED:TERM]` |
+| `ibrahim yıldız -> MÜŞTERİ_1` | replaced with exactly `MÜŞTERİ_1` (key -> value) |
+| `/ABC-\d+/ -> [PROJE]` | regular expression: every match becomes `[PROJE]` |
 
-- `Proje Atlas` alone is replaced with `[MASKED:TERM]`.
-- `ibrahim yıldız -> MÜŞTERİ_1` is replaced with exactly `MÜŞTERİ_1`, so the model can still tell customers apart.
-- Matching ignores case, including Turkish `i`/`İ`/`ı`/`I`. Longer entries win over shorter ones.
+Matching ignores case, including Turkish `i`/`İ`/`ı`/`I`; longer rules win. Without the panel: `/mask add <rule>`, `/mask rm <no>`, `/mask list`.
+
+The plugin config menu also has a **Custom terms** field (`a -> B; c`) with the same term syntax, for rules you want kept in settings.
 
 ## Limitations
 

@@ -1,6 +1,6 @@
 {
   "name": "mask",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Masks secrets and personal data in prompts and shell output before the model sees them; blocks reading .env-style files.",
   "userConfig": {
     "terms": {
@@ -9,5 +9,6 @@
       "description": "Words to mask, separated by ; . Plain: 'Proje Atlas' becomes [MASKED:TERM]. With a replacement: 'ibrahim yıldız -> MÜŞTERİ_1' becomes MÜŞTERİ_1.",
       "default": ""
     }
-  }
+  },
+  "types": "./types/index.d.ts"
 }
