@@ -57,6 +57,17 @@ When a prompt carries a `.docx`, `.xlsx`, `.xlsm`, `.pptx`, `.csv` or `.txt` fil
 
 Dismissing the dialog cancels. Each file is asked once per session. Files it cannot read (no `python3`, PDFs, images) pass unchecked.
 
+## Names with a local Ollama model (optional, off by default)
+
+Rules cannot know that "ibni haldun" is a person. With a small **local** model in [Ollama](https://ollama.com), the mod also masks person names (`[MASKED:PERSON]`) in your prompts, shell output and scanned files. Nothing leaves your computer: the mod only talks to `127.0.0.1:11434`.
+
+Setup: have Ollama running with a model pulled (tested with `gemma4:e2b`), then set the plugin option **Local Ollama model** to its name, for example `gemma4:e2b`. Empty means off.
+
+- **Cloud models are refused.** A name ending in `:cloud` or `-cloud` would send your text to a remote service, so the mod ignores it and shows a toast.
+- **Speed and accuracy** (9 sample sentences, `gemma4:e2b`, warm): about 160-250 ms per call. It found `ibni haldun`, `ibrahim yildiz`, `fikri bey` and `Ahmet Yılmaz` and ignored dates and versions, but it is not perfect: it can miss a name in one phrasing and catch it in another, and it sometimes returns an institution such as "yıldız holding". Treat it as an extra net on top of the rules, never a guarantee.
+- **Size limits:** the first 9,000 characters of a prompt or shell output (3,000 per call) and the first 30,000 of a file go through the model; the rules always cover everything.
+- If Ollama does not answer, only the rules apply and one toast says so, so a name may pass in that case.
+
 ## Limitations
 
 - Only the model-bound text is masked. Whether the original text still shows in the on-screen chat history is untested.
