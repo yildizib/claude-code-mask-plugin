@@ -82,10 +82,10 @@ Setup: have Ollama running with a model pulled (tested with `gemma4:e2b`), then 
 
 ## Install
 
-From GitHub (replace `<owner>/<repo>` with this repository), in one step on Claude Code 2.1.275 or later:
+From GitHub, in one step on Claude Code 2.1.275 or later:
 
 ```
-/plugin install mask --marketplace <owner>/<repo>
+/plugin install mask --marketplace yildizib/claude-code-mask-plugin
 ```
 
 Or try it locally without installing:
