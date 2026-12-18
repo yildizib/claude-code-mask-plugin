@@ -47,6 +47,10 @@ Matching ignores case, including Turkish `i`/`İ`/`ı`/`I`; longer rules win. Wi
 
 The plugin config menu also has a **Custom terms** field (`a -> B; c`) with the same term syntax, for rules you want kept in settings.
 
+## Files (Word, Excel, PowerPoint, CSV, TXT)
+
+When a prompt carries a `.docx`, `.xlsx`, `.xlsm`, `.pptx`, `.csv` or `.txt` file (an attachment, an `@path` in the text, or a `Read` of that path), the mod reads its text with the system `python3`, runs the same rules over it and, if anything sensitive is found, asks **before** sending: it names the file and counts the findings by type (never the values) and offers *Gönder* / *Vazgeç*. A file's contents cannot be masked, so *Gönder* sends it as is. Dismissing the dialog cancels. Each file is asked once per session. Files it cannot read (no `python3`, PDFs, images) are passed through unchecked.
+
 ## Limitations
 
 - Only the model-bound text is masked. Whether the original text still shows in the on-screen chat history is untested.

@@ -102,11 +102,16 @@ export const maskText = (input: string, rules: readonly Rule[] = []): string => 
   t = t.replace(/(plaka\s*[:=]?\s*)\d{2}\s?[A-ZÇĞİÖŞÜ]{1,3}\s?\d{2,4}(?!\d)/giu, `$1${tag('PLATE')}`)
   // Parasal bilgi: anahtar kelime + tutar (birim varsa ya da 4+ hane)
   t = t.replace(
-    /((?<![\p{L}\d])(?:maaş\p{L}*|maas\p{L}*|ücret\p{L}*|ucret\p{L}*|gelir\p{L}*|bakiye\p{L}*|ciro\p{L}*|hasılat\p{L}*|kazanç\p{L}*|prim\p{L}*|borç\p{L}*|limit\p{L}*|satış\s+(?:rakam\p{L}*|tutar\p{L}*|hasılat\p{L}*|ciro\p{L}*)|satışlar\p{L}*|salary|balance|revenue|turnover)[^\d\n]{0,14}?)((?:[₺$€]\s?)?\d[\d.,]*(?:\s?(?:milyon|milyar|trilyon|bin|tl|try|usd|eur|k|m|₺|\$|€)(?![\p{L}]))?)/giu,
+    /((?<![\p{L}\d])(?:maaş\p{L}*|maas\p{L}*|ücret\p{L}*|ucret\p{L}*|gelir\p{L}*|bakiye\p{L}*|ciro\p{L}*|hasılat\p{L}*|kazanç\p{L}*|prim\p{L}*|borç\p{L}*|borc\p{L}*|alacak\p{L}*|alacağ\p{L}*|limit\p{L}*|satış\s+(?:rakam\p{L}*|tutar\p{L}*|hasılat\p{L}*|ciro\p{L}*)|satışlar\p{L}*|salary|balance|revenue|turnover)[^\d\n]{0,14}?)((?:[₺$€]\s?)?\d[\d.,]*(?:\s?(?:milyon|milyar|trilyon|bin|tl|try|usd|eur|k|m|₺|\$|€)(?![\p{L}]))?)/giu,
     (all, lead: string, amount: string) =>
       /[a-zA-Z₺$€]/.test(amount) || (amount.replace(/\D/g, '').length >= 4 && !/^(?:19|20)\d{2}$/.test(amount))
         ? `${lead}${tag('AMOUNT')}`
         : all,
+  )
+  // Tutar kelimeden önce gelirse: "5 milyon tl borcu var"
+  t = t.replace(
+    /((?:[₺$€]\s?)?\d[\d.,]*\s?(?:milyon|milyar|trilyon|bin|tl|try|usd|eur|₺|\$|€)(?![\p{L}])(?:\s?(?:tl|try|₺|lira))?)(?=\s+(?:borc|borç|alacak|alacağ|bakiye|maaş|maas|ücret|ucret|ciro|kazanç|gelir)\p{L}*)/giu,
+    tag('AMOUNT'),
   )
   t = t.replace(
     /((?:doğum\s*(?:tarihi|günü)|d\.?\s?tarihi|dob|birth\s*date|date of birth)\s*[:=]?\s*)(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+(?:ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık)\s+\d{4})/giu,
@@ -159,8 +164,84 @@ export const remove = async ($: EngineInterface, index: number): Promise<string>
   return `mask: silindi → ${gone?.from ?? ''}`
 }
 
+// --- Dosya taraması (docx / xlsx / pptx / csv / txt): maskelenemez, yalnızca uyarır ---
+const EXTRACT = String.raw`import sys,io,zipfile,re,base64,os
+mode=sys.argv[1]
+raw=base64.b64decode(sys.stdin.read()) if mode=='stdin' else open(os.path.expanduser(sys.argv[2]),'rb').read()
+out=''
+if raw[:2]==b'PK':
+  try:
+    z=zipfile.ZipFile(io.BytesIO(raw))
+    for n in z.namelist():
+      if re.match(r'(word/(document|header\d*|footer\d*|comments)|xl/(sharedStrings|worksheets/sheet\d+)|ppt/slides/slide\d+)\.xml$',n):
+        x=z.read(n).decode('utf8','ignore')
+        x=re.sub(r'</(w:p|row|a:p)>','\n',x)
+        out+=re.sub(r'<[^>]+>',' ',x)+'\n'
+  except Exception:
+    pass
+else:
+  out=raw.decode('utf8','ignore')
+sys.stdout.write(out[:3000000])`
+
+const SCANNABLE = /\.(docx|xlsx|xlsm|pptx|csv|txt)$/i
+const PATHS = /(?:^|[\s@"'])((?:~|\.{0,2})\/?[^\s"'<>|@]+\.(?:docx|xlsx|xlsm|pptx|csv|txt))(?=$|[\s"',.;:)])/gi
+
+const countTags = (masked: string): string => {
+  const counts = new Map<string, number>()
+  for (const m of masked.matchAll(/\[MASKED:([A-Z_]+)\]/g)) {
+    counts.set(m[1] ?? '', (counts.get(m[1] ?? '') ?? 0) + 1)
+  }
+  return [...counts].map(([k, v]) => `${v} ${k}`).join(', ')
+}
+
+// '' = temiz ya da taranamadı; aksi halde kısa özet (değerler asla yazılmaz)
+export const scanText = (text: string, rules: readonly Rule[]): string => {
+  const masked = maskText(text, rules)
+  return masked === text ? '' : countTags(masked)
+}
+
+export const scanPath = async ($: EngineInterface, path: string, rules: readonly Rule[]): Promise<string> => {
+  try {
+    const r = await $.process.run(['python3', '-c', EXTRACT, 'path', path], { timeoutMs: 20000 })
+    return r.exitCode === 0 ? scanText(r.stdout, rules) : ''
+  } catch {
+    return ''
+  }
+}
+
+export const scanAttachment = async ($: EngineInterface, id: string, rules: readonly Rule[]): Promise<string> => {
+  try {
+    let b64 = ''
+    let at: number | undefined
+    for (let i = 0; i < 4; i++) {
+      const part = await $.prompt.media(at === undefined ? { id } : { id, offset: at })
+      if (!('base64' in part)) return ''
+      b64 += part.base64
+      at = part.next
+      if (at === undefined) break
+    }
+    const r = await $.process.run(['python3', '-c', EXTRACT, 'stdin'], { stdin: b64, timeoutMs: 20000 })
+    return r.exitCode === 0 ? scanText(r.stdout, rules) : ''
+  } catch {
+    return ''
+  }
+}
+
+export const confirmSend = async ($: EngineInterface, name: string, summary: string): Promise<boolean> => {
+  try {
+    const answer = await $.ui.ask(
+      `"${name}" içinde hassas veri bulundu: ${summary}. Dosya içeriği maskelenemez, modele olduğu gibi gider. Yine de göndereyim mi?`,
+      ['Gönder', 'Vazgeç'],
+    )
+    return answer === 'Gönder'
+  } catch {
+    return false
+  }
+}
+
 export const register: Register = (on, options) => {
   const fromConfig = parseTerms(options.terms)
+  const approved = new Set<string>() // bu oturumda onaylanan dosyalar
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -226,7 +307,27 @@ export const register: Register = (on, options) => {
   // 1) Modele giden prompt
   on('prompt.submit', async ($, e, next) => {
     if (e.command) return next(e)
-    const text = maskText(e.text, await all($, fromConfig))
+    const rules = await all($, fromConfig)
+
+    for (const a of e.attachments ?? []) {
+      if (a.type !== 'document' || a.id === undefined || !SCANNABLE.test(a.filename ?? '')) continue
+      const key = `att:${a.filename}`
+      if (approved.has(key)) continue
+      const found = await scanAttachment($, a.id, rules)
+      if (found === '') continue
+      if (!(await confirmSend($, a.filename ?? 'ek', found))) return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
+      approved.add(key)
+    }
+    for (const m of [...e.text.matchAll(PATHS)].slice(0, 5)) {
+      const path = m[1] ?? ''
+      if (approved.has(path)) continue
+      const found = await scanPath($, path, rules)
+      if (found === '') continue
+      if (!(await confirmSend($, path, found))) return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
+      approved.add(path)
+    }
+
+    const text = maskText(e.text, rules)
     if (text !== e.text) $.ui.toast('mask: hassas veri maskelendi')
     return next({ ...e, text })
   })
@@ -235,7 +336,18 @@ export const register: Register = (on, options) => {
   const guard = (path: string) =>
     SECRET_FILE.test(path) ? { deny: `mask: ${path} gizli dosya olarak korunuyor.` } : undefined
 
-  on('tool.call', { tool: 'Read' }, ($, e, next) => guard(e.file_path) ?? next(e))
+  on('tool.call', { tool: 'Read' }, async ($, e, next) => {
+    const blocked = guard(e.file_path)
+    if (blocked !== undefined) return blocked
+    if (SCANNABLE.test(e.file_path) && !approved.has(e.file_path)) {
+      const found = await scanPath($, e.file_path, await all($, fromConfig))
+      if (found !== '') {
+        if (!(await confirmSend($, e.file_path, found))) return { deny: 'mask: dosya hassas veri içeriyor, okuma iptal edildi.' }
+        approved.add(e.file_path)
+      }
+    }
+    return next(e)
+  })
   on('tool.call', { tool: 'Edit' }, ($, e, next) => guard(e.file_path) ?? next(e))
   on('tool.call', { tool: 'Write' }, ($, e, next) => guard(e.file_path) ?? next(e))
 

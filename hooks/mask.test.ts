@@ -51,3 +51,25 @@ test('the pane lists a rule and takes a new one, on every surface', async ($, on
     await ui.unmount()
   }
 })
+
+test('a file with sensitive data asks first; "Vazgeç" drops the prompt', async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'ali@firma.com 0532 123 45 67', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  let asked = ''
+  // The dialog is AskUserQuestion's tool call; a dismissed one rejects, which counts as "no".
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    asked = JSON.stringify(e)
+    return { deny: 'dismissed' }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'özetle @/tmp/rapor.xlsx' } as never)
+
+  expect(asked).toContain('rapor.xlsx')
+  expect(asked).toContain('1 EMAIL')
+  expect('drop' in out).toBe(true)
+})
