@@ -1,0 +1,4 @@
+Musteri: Ali Veli
+E-posta: ali@firma.com
+Tel: 0532 123 45 67
+Bakiye: 2 milyon TL
